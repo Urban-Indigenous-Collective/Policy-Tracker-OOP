@@ -7,6 +7,7 @@ from analysis_schema import (
     GovMetadata,
     MMIPRelevanceResult,
     ProsConsResult,
+    strip_list_numbering,
 )
 from constants import ALLOWED_CATEGORIES
 from quote_repair import find_best_source_span, normalize_for_match, repair_quote_list
@@ -192,7 +193,13 @@ def validate_pros_cons(data: dict) -> Tuple[ProsConsResult, List[str]]:
 def format_numbered_list(items: List[str]) -> str:
     if not items:
         return ""
-    return "\n".join(f"{i + 1}. {item}" for i, item in enumerate(items))
+    from document_processor import clean_extracted_legislative_text
+
+    cleaned = [
+        strip_list_numbering(clean_extracted_legislative_text(item)) for item in items
+    ]
+    cleaned = [item for item in cleaned if item]
+    return "\n".join(f"{i + 1}. {item}" for i, item in enumerate(cleaned))
 
 
 def format_quote_list(items: List[str]) -> str:

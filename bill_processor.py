@@ -62,11 +62,20 @@ class BillProcessor:
         return None
 
     def _apply_cached_doc_text(self, url: str, cached: dict) -> tuple[bool, str]:
+        from document_processor import clean_extracted_legislative_text
+
         bill_id = cached.get("bill_id")
         doc_id = cached.get("doc_id")
+        raw = cached.get("decoded_text") or ""
+        decoded_text = clean_extracted_legislative_text(raw)
+        # Rewrite cache when older rows still carry engrossed page.line markers.
+        if decoded_text != raw.strip():
+            self._write_doc_text_cache(
+                url, decoded_text, bill_id=bill_id, doc_id=doc_id
+            )
         self.compiled_bill.update(
             {
-                "decoded_text": cached["decoded_text"],
+                "decoded_text": decoded_text,
                 "bill_id": bill_id,
                 "doc_id": doc_id,
                 "bill_text_url": url,

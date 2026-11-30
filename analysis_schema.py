@@ -83,6 +83,18 @@ class BillAnalysis(BaseModel):
         return [part for part in raw if part]
 
 
+_LEADING_NUMERAL = re.compile(r"^\s*(?:\d+[.)]\s+)+")
+
+
+def strip_list_numbering(item: str) -> str:
+    """Remove leading list numerals (e.g. ``1. 1. text`` -> ``text``).
+
+    Numbering is added at render time by ``format_numbered_list``; items that
+    already carry a numeral would otherwise render as ``1. 1. text``.
+    """
+    return _LEADING_NUMERAL.sub("", str(item or "")).strip()
+
+
 class ProsConsResult(BaseModel):
     uic_pros: List[str] = Field(default_factory=list)
     uic_cons: List[str] = Field(default_factory=list)
@@ -93,11 +105,13 @@ class ProsConsResult(BaseModel):
         if value is None:
             return []
         if isinstance(value, list):
-            return [str(item).strip() for item in value if str(item).strip()]
+            cleaned = [strip_list_numbering(item) for item in value]
+            return [item for item in cleaned if item]
         text = str(value).strip()
         parts = re.split(r"\n\s*\d+[\.\)]\s*", text)
-        items = [p.strip() for p in parts if p.strip()]
-        return items if len(items) > 1 else ([text] if text else [])
+        items = [strip_list_numbering(p) for p in parts]
+        items = [p for p in items if p]
+        return items if len(items) > 1 else ([strip_list_numbering(text)] if text else [])
 
 
 class MMIPRelevanceResult(BaseModel):

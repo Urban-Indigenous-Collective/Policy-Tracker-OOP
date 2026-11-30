@@ -25,11 +25,16 @@ _UNICODE_REPLACEMENTS = str.maketrans(
 )
 
 
+# Engrossed margin refs at line/quote starts (MN "1.9", "4.5"); not mid-sentence money.
+_PAGE_LINE_MARKER = re.compile(r"(?m)^[ \t]*\d{1,3}\.\d{1,2}[ \t]+")
+
+
 def normalize_for_match(text: str) -> str:
     """Normalize text for fuzzy comparison while preserving word order."""
     cleaned = unicodedata.normalize("NFKC", text or "")
     cleaned = cleaned.translate(_UNICODE_REPLACEMENTS)
     cleaned = re.sub(r"-\s*\n\s*", "", cleaned)  # de-hyphenate line breaks
+    cleaned = _PAGE_LINE_MARKER.sub("", cleaned)
     cleaned = re.sub(r"\s+", " ", cleaned).strip().lower()
     return cleaned
 
@@ -124,15 +129,18 @@ def repair_quote_list(
     Replace each quote with the best verbatim source span when possible.
     Returns (repaired_quotes, warnings for quotes that could not be anchored).
     """
+    from document_processor import clean_extracted_legislative_text
+
     repaired: List[str] = []
     warnings: List[str] = []
+    source_clean = clean_extracted_legislative_text(source_text)
     for i, quote in enumerate(quotes):
         quote = (quote or "").strip()
         if not quote:
             continue
-        span = find_best_source_span(quote, source_text, min_ratio=min_ratio)
+        span = find_best_source_span(quote, source_clean, min_ratio=min_ratio)
         if span:
-            repaired.append(span)
+            repaired.append(clean_extracted_legislative_text(span))
         else:
             warnings.append(f"quote[{i}] could not be anchored in source text")
     return repaired, warnings

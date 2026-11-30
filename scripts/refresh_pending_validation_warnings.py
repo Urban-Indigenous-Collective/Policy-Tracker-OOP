@@ -38,7 +38,9 @@ from api_client import APIClient
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"))
 logger = logging.getLogger(__name__)
 
-_NUMBERED_LINE = re.compile(r"^\d+\.\s*(.*)$")
+# Strip one or more leading numerals ("1. 1. text" -> "text"); repeats need whitespace
+# so decimals such as "2.5 million" are left alone.
+_NUMBERED_LINE = re.compile(r"^\d+\.\s*(?:\d+\.\s+)*(.*)$")
 
 
 def _parse_numbered_list(text: str) -> list[str]:

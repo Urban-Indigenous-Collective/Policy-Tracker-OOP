@@ -1,5 +1,6 @@
 import pytest
 
+from document_processor import clean_extracted_legislative_text
 from quote_repair import find_best_source_span, normalize_for_match, repair_quote_list
 
 SAMPLE_BILL = """
@@ -38,9 +39,11 @@ def test_repair_quote_list_replaces_with_verbatim():
     paraphrased = [
         "submit an annual report to the governor and legislature regarding the activities"
     ]
+    # repair_quote_list normalizes PDF wraps the same way extraction does.
+    source = clean_extracted_legislative_text(SAMPLE_BILL)
     repaired, warnings = repair_quote_list(paraphrased, SAMPLE_BILL)
     assert not warnings
-    assert repaired[0] in SAMPLE_BILL
+    assert repaired[0] in source
 
 
 def test_repair_quote_list_unanchored():

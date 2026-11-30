@@ -444,6 +444,8 @@ def _is_url_context(context: str) -> bool:
 
 
 def _pdf_text(content: bytes, max_pages: int = MAX_DOCUMENT_PDF_PAGES) -> str:
+    from document_processor import clean_extracted_legislative_text
+
     try:
         reader = PdfReader(io.BytesIO(content))
         parts: list[str] = []
@@ -451,18 +453,22 @@ def _pdf_text(content: bytes, max_pages: int = MAX_DOCUMENT_PDF_PAGES) -> str:
             text = page.extract_text()
             if text:
                 parts.append(text)
-        return "\n".join(parts)[:MAX_DOCUMENT_TEXT_CHARS]
+        return clean_extracted_legislative_text("\n".join(parts))[:MAX_DOCUMENT_TEXT_CHARS]
     except Exception as exc:
         logger.debug("PDF text extraction failed: %s", exc)
         return ""
 
 
 def _html_text(content: bytes) -> str:
+    from document_processor import clean_extracted_legislative_text
+
     html = content.decode("utf-8", errors="replace")
     soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "nav", "footer", "header"]):
         tag.decompose()
-    return soup.get_text("\n", strip=True)[:MAX_DOCUMENT_TEXT_CHARS]
+    return clean_extracted_legislative_text(
+        soup.get_text("\n", strip=True)
+    )[:MAX_DOCUMENT_TEXT_CHARS]
 
 
 def extract_document_text(content: bytes, url: str, content_type: str = "") -> str:
