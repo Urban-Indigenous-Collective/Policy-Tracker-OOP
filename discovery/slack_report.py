@@ -192,7 +192,16 @@ def send_deferred_report(slack: SlackNotifier | None = None) -> bool:
     has_status_refresh = bool(status_refresh)
     llm_health = report.get("llm_health") or {}
     llm_errors = int(report.get("llm_errors", 0) or 0)
-    llm_down = llm_health.get("ok") is False or llm_errors > 0
+    planned = llm_health.get("planned_maintenance") or {}
+    # Planned downtime (overnight eval swap) is a note, not a "model is down" banner.
+    llm_down = (llm_health.get("ok") is False and not planned) or llm_errors > 0
+    llm_note = ""
+    if planned:
+        from llm.maintenance import describe
+
+        llm_note = describe(planned)
+    elif llm_health.get("ok") is False and llm_health.get("when"):
+        llm_note = f"LLM health: DOWN at the {llm_health['when']} check"
     if (
         not status_items
         and not identity_items
@@ -249,13 +258,14 @@ def send_deferred_report(slack: SlackNotifier | None = None) -> bool:
             skipped=int(report.get("skipped", 0)),
             errors=int(report.get("errors", 0)),
             llm_errors=llm_errors,
-            llm_ok=None if not llm_health else bool(llm_health.get("ok")),
+            llm_ok=None if (not llm_health or llm_note) else bool(llm_health.get("ok")),
+            llm_note=llm_note,
             by_state=report.get("by_state") or {},
             run_started_at=report.get("run_started_at") or report.get("run_at") or "",
             run_finished_at=report.get("run_finished_at") or "",
             sources_attempted=report.get("sources_attempted") or {},
             sources_crawled=report.get("sources_crawled") or {},
-            always_notify=send_empty or discovery_slack_always() or llm_down,
+            always_notify=send_empty or discovery_slack_always() or llm_down or bool(planned),
         ) and ok
 
     if ok:

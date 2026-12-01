@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import os
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -19,6 +19,11 @@ class LlmHealthResult:
     latency_ms: int = 0
     error: str = ""
     checked_at: str = ""
+    # Which check produced this ("nightly probe", "morning Slack summary") so the
+    # report doesn't claim a 7:30 AM failure happened during the nightly.
+    when: str = ""
+    # Non-empty when the model is down on purpose (llm.maintenance marker).
+    planned_maintenance: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

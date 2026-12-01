@@ -359,6 +359,7 @@ class SlackNotifier:
         sources_attempted: dict[str, Any] | None = None,
         sources_crawled: dict[str, Any] | None = None,
         always_notify: bool | None = None,
+        llm_note: str = "",
     ) -> bool:
         if always_notify is None:
             always_notify = _discovery_slack_always()
@@ -381,7 +382,9 @@ class SlackNotifier:
                 f"MMIP discovery run complete: {discovered} discovered, {analyzed} analyzed, "
                 f"{rejected} rejected, {skipped} skipped, {errors} errors"
             )
-        if llm_ok is False:
+        if llm_note:
+            parts.append(llm_note)
+        elif llm_ok is False:
             parts.append("LLM health: DOWN (probe failed before/during nightly)")
         elif llm_ok is True:
             parts.append("LLM health: ok")

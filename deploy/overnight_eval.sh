@@ -61,6 +61,35 @@ stage() {
 
 qwen_healthy() { curl -sf -m 5 http://127.0.0.1:8080/health | grep -q ok; }
 
+# Planned-maintenance marker (llm/maintenance.py) on the shared data volume: while it
+# is present the scheduler's health checks report planned downtime instead of an outage.
+MARKER="$(docker volume inspect -f '{{.Mountpoint}}' policy-tracker_discovery_data)/llm_maintenance.json"
+
+start_maintenance() {
+  # Expected end: remaining records x 90s (measured ~70s) + 45 min, so the marker
+  # outlives the pass but still expires on its own if this script dies.
+  local remaining secs until_utc until_et
+  remaining=$(python3 - "$OUT/run-$RUN_DATE" <<'PY'
+import json, sys, pathlib
+rd = pathlib.Path(sys.argv[1])
+def ids(name):
+    p = rd / name
+    return {json.loads(l)["record_id"] for l in p.read_text().splitlines() if l.strip()} if p.exists() else set()
+ok = {json.loads(l)["record_id"] for l in (rd / "staging.jsonl").read_text().splitlines() if l.strip() and json.loads(l).get("status") == "ok"}
+print(len(ok - ids("score-gemma.jsonl")))
+PY
+)
+  secs=$(( remaining * 90 + 2700 ))
+  until_utc=$(date -u -d "+${secs} seconds" --iso-8601=seconds)
+  until_et=$(TZ=America/New_York date -d "+${secs} seconds" '+%-I:%M %p ET')
+  python3 -c 'import json,sys; print(json.dumps({"reason": sys.argv[1], "started_at": sys.argv[2], "until": sys.argv[3]}))' \
+    "the overnight eval is running its Gemma check ($remaining records)" "$(date -u --iso-8601=seconds)" "$until_utc" > "$MARKER"
+  log "maintenance marker written (until $until_utc)"
+  slack ":arrows_counterclockwise: Overnight eval: swapping Qwen out for the Gemma check now ($remaining records). Qwen should be back by about $until_et. The site's LLM features and any LLM health check will show planned maintenance until then — not an outage."
+}
+
+end_maintenance() { rm -f "$MARKER"; }
+
 swap_back() {
   log "swap back: unloading Gemma, starting Qwen"
   ollama stop "$GEMMA_MODEL" >/dev/null 2>&1 || true
@@ -69,11 +98,15 @@ swap_back() {
   for _ in $(seq 1 60); do
     if qwen_healthy; then
       SWAPPED=0
+      end_maintenance
       log "Qwen healthy again"
+      slack ":white_check_mark: Overnight eval: Gemma check finished and Qwen is back up. The release report follows shortly."
       return 0
     fi
     sleep 5
   done
+  # Clear the marker anyway so real "LLM is down" alerts fire again.
+  end_maintenance
   log "ERROR: Qwen did not come back"
   slack ":rotating_light: Overnight eval: Qwen llama-server did not come back after the Gemma pass. Run: systemctl start $QWEN_UNIT"
   return 1
@@ -124,6 +157,7 @@ log "Qwen work done"
 
 if wait_for_nightly; then
   log "swapping to Gemma"
+  start_maintenance
   systemctl stop "$QWEN_UNIT"
   SWAPPED=1
   sleep 5

@@ -9,9 +9,13 @@ services:
       - "host.docker.internal:host-gateway"
     ports:
       - "${POLICY_HOST_PORT:-8002}:8000"
+    environment:
+      # The discovery_data volume hides the image's data/instruments.json.
+      INSTRUMENTS_REGISTRY_PATH: /app/registry/instruments.json
     volumes:
       - llm_cache:/app/cache
       - discovery_data:/app/data
+      - ./data/instruments.json:/app/registry/instruments.json:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health-check')"]
       interval: 30s
@@ -63,9 +67,12 @@ services:
     command: python scheduler.py
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    environment:
+      INSTRUMENTS_REGISTRY_PATH: /app/registry/instruments.json
     volumes:
       - llm_cache:/app/cache
       - discovery_data:/app/data
+      - ./data/instruments.json:/app/registry/instruments.json:ro
     depends_on:
       web:
         condition: service_healthy

@@ -136,9 +136,18 @@ def check_and_alert_llm(
     send_slack_alert: bool = True,
 ) -> LlmHealthResult:
     """Probe LLM; on failure notify Slack and (once/day) email."""
+    from llm.maintenance import active_maintenance
+
     result = probe_llm()
+    result.when = when
     if result.ok:
         clear_llm_alert_state_on_recovery(result)
+        return result
+    planned = active_maintenance()
+    if planned:
+        # Down on purpose (e.g. overnight eval swapped Qwen for Gemma): record it, don't alert.
+        result.planned_maintenance = planned
+        logger.info("LLM probe failed during planned maintenance (%s); no alert sent", planned.get("reason"))
         return result
     if send_slack_alert:
         notify_llm_down_slack(result, when=when, slack=slack)
