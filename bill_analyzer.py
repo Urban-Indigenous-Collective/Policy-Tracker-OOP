@@ -13,7 +13,7 @@ from analysis_validator import (
     validate_gov_metadata,
     validate_pros_cons,
 )
-from constants import ALLOWED_CATEGORIES, PROMPT_VERSION_LABEL
+from constants import ALLOWED_CATEGORIES, GENDER_RUBRIC, PROMPT_VERSION_LABEL
 from processing_log import log as plog
 from titlecase import titlecase
 
@@ -54,11 +54,7 @@ ANALYSIS_SYSTEM = (
     "name the parent law and its bill/cite in the summary and explain this bill in light "
     "of what the parent law already established — do not treat the trailer as inventing "
     "that program from scratch. "
-    "Gender-inclusive language rubric: Missing and Murdered Indigenous Women and Relatives "
-    "(MMIWR) and equivalent 'Women and Relatives' framing count as Yes — 'Relatives' "
-    "explicitly expands beyond women-only. MMIW / women-and-girls-only framing without "
-    "relatives, persons, or Two-Spirit/LGBTQ inclusion is No (or Somewhat if partially "
-    "broadened). Explicit LGBTQ/Two-Spirit inclusion is also Yes. "
+    + GENDER_RUBRIC + " "
     "Do not invent authorizing instruments absent from the provided text. "
     "Classify document_type as exactly one of: bill, resolution, executive_order, "
     "proclamation, press_release, resource_page, plan, report, other. "
@@ -121,10 +117,10 @@ ANALYSIS_SCHEMA = {
         "or parent named law (with bill cite when Related context provides it)"
     ),
     "gender_inclusive_eval": (
-        "Yes | No | Somewhat; Yes when MMIWR / Women and Relatives or explicit "
-        "LGBTQ/Two-Spirit inclusion; No for women/girls-only MMIW without relatives"
+        "Yes | No | Somewhat; Yes when framing is expanded past women-only (Persons, "
+        "People, Relatives, Women and Relatives, Two-Spirit/LGBTQ); No when women-only"
     ),
-    "gender_inclusive_expl": "string (when Yes for MMIWR, cite Women and Relatives)",
+    "gender_inclusive_expl": "string (when Yes, cite the expanded framing used)",
     "mechanisms_eval": "Yes | No",
     "mechanisms_expl": ["verbatim copy-paste substrings from legislation when Yes, else []"],
     "prevention_efforts_eval": "Yes | No",
@@ -394,9 +390,8 @@ class BillAnalyzer:
             "and Related context describes that parent law, cite the parent law and bill number "
             "and summarize relative to what the parent law already established. "
             "For eval fields use exactly Yes, No, or Somewhat. "
-            "Set gender_inclusive_eval to Yes when the primary text or Related context uses "
-            "MMIWR / Missing and Murdered Indigenous Women and Relatives (Women AND Relatives "
-            "is gender-inclusive) or explicit LGBTQ/Two-Spirit inclusion. "
+            f"{GENDER_RUBRIC} Related context counts toward understanding the document, "
+            "but judge the framing the primary document itself uses. "
             "When eval is No or Somewhat, set gender_inclusive_expl, centering_indigenous_voices_expl, "
             "and survivor_relative_input_expl to the literal string No or Somewhat respectively. "
             "When mechanisms_eval or prevention_efforts_eval is No, set mechanisms_expl and "
@@ -462,17 +457,17 @@ class BillAnalyzer:
             )
         if analysis is not None:
             # G8: upgrade gender_inclusive_eval only from the primary document. An
-            # MMIWR headline that only shows up in Related context (e.g. a USAO
+            # expanded-framing headline that only shows up in Related context (e.g. a USAO
             # listing page swept in by G2's ancestry fetch, or a parent task force's
             # name) must not flip an unrelated child record's eval to Yes — it gets a
             # note on the explanation instead, never a flip.
-            from analysis_context import has_mmiwr_gender_inclusive_framing
+            from analysis_context import has_expanded_gender_framing
 
-            if analysis.gender_inclusive_eval != EvalAnswer.YES and not has_mmiwr_gender_inclusive_framing(
+            if analysis.gender_inclusive_eval != EvalAnswer.YES and not has_expanded_gender_framing(
                 bill_text
-            ) and has_mmiwr_gender_inclusive_framing(related_context):
+            ) and has_expanded_gender_framing(related_context):
                 note = (
-                    "MMIWR / Women and Relatives framing appears in related/parent "
+                    "Framing past women-only appears in related/parent "
                     "context, not in this document's own text; eval not upgraded."
                 )
                 if note not in analysis.gender_inclusive_expl:

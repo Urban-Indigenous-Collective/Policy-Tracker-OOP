@@ -1,6 +1,6 @@
 """G8: the MMIWR gender-inclusive auto-upgrade must look only at the primary document.
 
-Before the fix, ``analyze_bill`` called ``apply_mmiwr_gender_inclusive_fix`` with both
+Before the fix, ``analyze_bill`` called ``apply_expanded_framing_fix`` with both
 the primary text *and* Related context. Combined with G2 (justice.gov ancestry
 fetch), an MMIWR headline on an unrelated USAO listing page swept into Related
 context could flip an unrelated child record's gender_inclusive_eval to Yes.

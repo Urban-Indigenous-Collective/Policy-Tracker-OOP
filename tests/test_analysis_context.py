@@ -1,7 +1,9 @@
+import pytest
+
 from analysis_context import (
     extract_named_laws,
     format_named_law_context,
-    has_mmiwr_gender_inclusive_framing,
+    has_expanded_gender_framing,
     is_press_release_url,
     merge_analysis_text,
     needs_named_law_context,
@@ -149,15 +151,51 @@ def test_format_named_law_context():
 
 
 def test_mmiwr_framing_is_gender_inclusive():
-    assert has_mmiwr_gender_inclusive_framing(
+    assert has_expanded_gender_framing(
         "New Mexico MMIWR State Response Plan"
     )
-    assert has_mmiwr_gender_inclusive_framing(
+    assert has_expanded_gender_framing(
         "Missing and Murdered Indigenous Women and Relatives Task Force"
     )
-    assert has_mmiwr_gender_inclusive_framing(
+    assert has_expanded_gender_framing(
         "Women & Relatives", "Indigenous Women & Relatives advisory body"
     )
-    assert not has_mmiwr_gender_inclusive_framing(
+    assert not has_expanded_gender_framing(
         "Missing and Murdered Indigenous Women and Girls study"
     )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Missing and Murdered Indigenous Persons Justice Program",
+        "the crisis of missing or murdered indigenous people",
+        "Missing/murdered Indigenous People; report",
+        "Office of Missing and Murdered Indigenous Relatives",
+        "Murdered and Missing Indigenous Relatives Amendments",
+        "Missing and Murdered Native American Persons",
+        "Missing and Murdered Indigenous Women and People Task Force",
+        "Missing and Murdered Indigenous Women, Girls, and Two-Spirit People",
+        "the MMIP coordinator",
+        "an MMIR office",
+        "to commemorate missing or murdered indigenous 32 persons",
+    ],
+)
+def test_framing_expanded_past_women_only_is_gender_inclusive(text):
+    assert has_expanded_gender_framing(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Missing and Murdered Indigenous Women",
+        "Missing and Murdered Indigenous Women and Girls awareness day",
+        "missing and murdered indigenous women and children",
+        "MMIW and MMIWG",
+        "Missing and Murdered Native American Women Task Force",
+        "a missing person report for persons with disabilities",
+    ],
+)
+def test_women_only_framing_is_not_upgraded(text):
+    assert not has_expanded_gender_framing(text)
+

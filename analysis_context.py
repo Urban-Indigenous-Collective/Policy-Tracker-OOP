@@ -56,11 +56,22 @@ _LEGISCAN_STATE_RE = re.compile(
     re.I,
 )
 
-# UIC rubric: MMIWR / "Women and Relatives" is gender-inclusive (not women-only).
-_MMIWR_GENDER_INCLUSIVE_RE = re.compile(
-    r"(?i)\b(?:MMIWR|"
-    r"Missing\s+and\s+Murdered\s+Indigenous\s+Women\s*(?:&|and)\s*Relatives|"
-    r"Indigenous\s+Women\s*(?:&|and)\s*Relatives)\b"
+# UIC rubric: any framing expanded past women-only is gender-inclusive — Persons /
+# People (MMIP), Relatives (MMIR), Women and Relatives (MMIWR), Two-Spirit.
+_MM = r"(?:Missing(?:\s*,)?(?:\s*(?:and|&|or|/)\s*|\s+)Murdered|Murdered\s*(?:and|&|or|/)\s*Missing)"
+_INDIGENOUS = (
+    r"(?:Indigenous|Native\s+American|Native\s+Hawaiian|Native|Alaska\s+Native|"
+    r"American\s+Indian(?:\s*(?:,|and|or|&)\s*Alaska(?:n)?\s+Native)?)"
+)
+_EXPANDED = (
+    r"(?:Persons?|Peoples?|Individuals?|Relatives|"
+    r"Women\s*(?:,\s*(?:Girls\s*,?\s*)?)?(?:&|and)?\s*(?:Relatives|People|Persons))"
+)
+_EXPANDED_GENDER_FRAMING_RE = re.compile(
+    rf"(?i)\b(?:MMIP|MMIR|MMIWR|MMIWP|MMIWG2S\+?|MMIWGT2S\+?|"
+    rf"{_MM}\s+{_INDIGENOUS}\s+{_EXPANDED}|"
+    rf"{_MM}\s+{_INDIGENOUS}\s+Women[^.;\n]{{0,40}}Two[\s-]Spirit|"
+    rf"Indigenous\s+Women\s*(?:&|and)\s*Relatives)(?![A-Za-z])"
 )
 
 
@@ -193,7 +204,15 @@ def merge_analysis_text(primary_text: str, related_context: str | None) -> str:
     )
 
 
-def has_mmiwr_gender_inclusive_framing(*texts: str) -> bool:
-    """True when text uses MMIWR / Women and Relatives framing (UIC: gender-inclusive)."""
+def expanded_gender_framing(*texts: str) -> str:
+    """The first expanded (past women-only) framing phrase in ``texts``, or ''."""
     blob = "\n".join(t for t in texts if t)
-    return bool(_MMIWR_GENDER_INCLUSIVE_RE.search(blob))
+    # Bill PDFs print line numbers mid-phrase: "murdered indigenous 32 persons".
+    blob = re.sub(r"(?<=\s)\d{1,3}(?=\s)", " ", blob)
+    match = _EXPANDED_GENDER_FRAMING_RE.search(blob)
+    return " ".join(match.group(0).split()) if match else ""
+
+
+def has_expanded_gender_framing(*texts: str) -> bool:
+    """True when text has moved past women-only framing (UIC: gender-inclusive)."""
+    return bool(expanded_gender_framing(*texts))

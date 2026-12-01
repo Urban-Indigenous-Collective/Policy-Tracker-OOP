@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
+from constants import GENDER_RUBRIC
+
 EVAL_FIELDS: dict[str, str] = {
     "gender_inclusive": "Gender Inclusive Language?",
     "mechanisms": "Mechanisms for Evaluation?",
@@ -78,6 +80,10 @@ def _tokens(text: str) -> set[str]:
     return {t for t in _TOKEN.findall((text or "").lower()) if t not in _LINEAGE_STOP}
 
 
+_EO_CITE = re.compile(r"\b(?:executive\s+order|e\.\s?o\.|eo)\s*(?:no\.?\s*)?(\d{4,5}(?:-\d+)?)\b", re.I)
+_PL_CITE = re.compile(r"\b(?:pub(?:lic)?\.?\s*l(?:aw)?\.?|p\.\s?l\.)\s*(?:no\.?\s*)?(\d{2,3})\s*[-–]\s*(\d{1,4})\b", re.I)
+
+
 def instrument_keys(text: str) -> set[str]:
     """Registry ids named in ``text``; unmatched text falls back to a token key."""
     from instruments import get_instrument_registry
@@ -85,9 +91,15 @@ def instrument_keys(text: str) -> set[str]:
     blob = (text or "").strip()
     if not blob or blob.lower() in ("none", "n/a", "unresolved"):
         return set()
+    # "Executive Order No. 14053" and "Executive Order 14053" are the same order.
+    blob = re.sub(r"\b(executive\s+order)\s+no\.?\s*(?=\d)", r"\1 ", blob, flags=re.I)
     ids = {inst.id for inst in get_instrument_registry().find_mentions(blob)}
     if ids:
         return ids
+    cites = {f"eo:{m.group(1)}" for m in _EO_CITE.finditer(blob)}
+    cites |= {f"pl:{m.group(1)}-{m.group(2)}" for m in _PL_CITE.finditer(blob)}
+    if cites:
+        return cites
     toks = sorted(_tokens(blob))
     return {"txt:" + " ".join(toks)} if toks else set()
 
@@ -312,9 +324,8 @@ REDERIVE_SYSTEM = (
     "Read the primary document yourself and answer from it alone. Related context (parent "
     "laws, programs) may only be used to identify which law or executive order the document "
     "carries out — never to answer the five questions. Return only valid JSON. "
-    "Rubric: gender_inclusive is Yes for MMIWR / 'Women and Relatives' framing or explicit "
-    "LGBTQ/Two-Spirit inclusion, No for women/girls-only framing, Somewhat if partly "
-    "broadened. mechanisms is Yes only if the document itself sets reporting, oversight, "
+    "Rubric for gender_inclusive: " + GENDER_RUBRIC + " "
+    "mechanisms is Yes only if the document itself sets reporting, oversight, "
     "audit or evaluation. prevention_efforts is Yes only if the document itself sets "
     "training, education, outreach or intervention. centering_indigenous_voices and "
     "survivor_relative_input are Yes / No / Somewhat by what the document requires. "
@@ -340,13 +351,24 @@ REDERIVE_SCHEMA = {
 }
 
 CLAIMCHECK_SYSTEM = (
-    "You fact-check a draft analysis against its source. Split the draft summary, pros "
-    "and cons into atomic factual claims (skip pure opinions such as 'this is a strong "
-    "step'). For each claim decide: supported (stated in the primary document or the "
-    "related context), unsupported (not found there), or contradicted (the source says "
-    "otherwise). Give a verbatim evidence span from the source for supported or "
-    "contradicted claims. Be strict: a plausible claim the source does not state is "
-    "unsupported. Return only valid JSON."
+    "You fact-check a draft analysis against its sources: the primary document, the "
+    "related context, and the record metadata (bill number, session, status and sponsor "
+    "details from LegiScan and the tracker's Indigenous sponsor list). All three are "
+    "valid sources. Split the draft summary, pros and cons into atomic claims and give "
+    "each a type. 'fact': it states something about the document, its sponsors, its "
+    "status or a parent law. 'absence': it says the document does not contain, require "
+    "or fund something. 'judgment': an opinion or evaluation with nothing to look up "
+    "(for example 'this is a strong step' or 'this may limit community guidance'). A "
+    "claim that says what the document or a parent law requires, creates, funds, "
+    "implements, amends or mandates, who sponsored it, or that gives a number or date "
+    "is a fact even when it also draws a conclusion ('ensures', 'centers', 'limits'): "
+    "check it as a fact, never as a judgment. Verdicts. For a fact: supported (stated in a source; copy a verbatim span), "
+    "unsupported (in no source) or contradicted (a source says otherwise). For an "
+    "absence: read the whole primary document; supported if the thing really is not "
+    "there (evidence is ''), contradicted if it is there (copy the passage that shows "
+    "it). For a judgment: verdict opinion. Be strict about facts: a plausible fact no "
+    "source states is unsupported. Copy evidence exactly, with no commentary of your "
+    "own. Return only valid JSON."
 )
 
 CLAIMCHECK_SCHEMA = {
@@ -354,11 +376,37 @@ CLAIMCHECK_SCHEMA = {
         {
             "where": "summary | pro | con",
             "claim": "string",
-            "verdict": "supported | unsupported | contradicted",
+            "type": "fact | absence | judgment",
+            "verdict": "supported | unsupported | contradicted | opinion",
             "evidence": "verbatim span or ''",
         }
     ]
 }
+
+
+# Record facts the drafter was given besides the document text. LegiScan fields are
+# deterministic; for other URLs they were read off the page by a model, so only the
+# roster-based Indigenous sponsorship counts as a source there.
+_METADATA_FIELDS = (
+    "State",
+    "Name",
+    "Bill Number",
+    "Session",
+    "Status",
+    "Progression",
+    "Chamber",
+    "Chamber Details",
+    "Last Update",
+    "Sponsors of the Legislation",
+    "Indigenous Sponsorship",
+)
+
+
+def record_metadata(staged: dict[str, Any]) -> str:
+    data = staged.get("bill_data") or {}
+    from_legiscan = "legiscan.com" in str(staged.get("url") or "").lower()
+    fields = _METADATA_FIELDS if from_legiscan else ("Indigenous Sponsorship",)
+    return "\n".join(f"{name}: {data[name]}" for name in fields if str(data.get(name) or "").strip())
 
 
 def _clip(text: str, limit: int) -> tuple[str, bool]:
@@ -388,6 +436,9 @@ def build_claimcheck_user(staged: dict[str, Any], primary: str, related: str, *,
     user = f"Primary document:\n{p}\n"
     if r.strip():
         user += f"\nRelated context:\n{r}\n"
+    meta = record_metadata(staged)
+    if meta:
+        user += f"\nRecord metadata:\n{meta}\n"
     user += f"\nDraft analysis to check:\n{draft}\n"
     return user, p_cut
 
@@ -415,7 +466,24 @@ def parse_rederive(raw: dict[str, Any], source: str) -> dict[str, Any]:
     return out
 
 
-_ABSENCE = re.compile(r"\b(does not|do not|doesn't|no |not |lacks?|without|absent|nor)\b", re.I)
+_ABSENCE = re.compile(
+    r"\b(does not|do not|doesn't|did not|is not|are not|no|not|never|neither|nor|lacks?|lacking|"
+    r"without|absent|omits?|fails? to)\b",
+    re.I,
+)
+
+
+_PLAIN_ABSENCE = re.compile(
+    r"\b(does not|do not|doesn't|did not|is not|are not|lacks?|contains no|includes no|there is no)\b",
+    re.I,
+)
+
+
+def _words(text: str) -> str:
+    """Words only, space-padded, so punctuation differences don't break a real quote."""
+    from quote_repair import normalize_for_match
+
+    return " " + " ".join(re.findall(r"[^\W_]+", normalize_for_match(text))) + " "
 
 
 def evidence_anchored(evidence: str, source: str) -> bool:
@@ -423,42 +491,72 @@ def evidence_anchored(evidence: str, source: str) -> bool:
     from analysis_validator import quote_in_source
 
     fragments = [f.strip(" .;,\"'") for f in re.split(r"\s*(?:\.\.\.|…)\s*", evidence or "")]
-    fragments = [f for f in fragments if len(f) >= 12]
-    return bool(fragments) and all(quote_in_source(f, source) for f in fragments)
+    source_words = _words(source)
+    long = [f for f in fragments if len(f) >= 12]
+    if long:
+        return all(_words(f) in source_words or quote_in_source(f, source) for f in long)
+    # Only short quotes (a bill number, say): exact words, and more than one of them.
+    short = [_words(f) for f in fragments if len(_words(f).split()) >= 2]
+    return bool(short) and all(f in source_words for f in short)
 
 
-def parse_claimcheck(raw: dict[str, Any], source: str) -> dict[str, Any]:
+def parse_claimcheck(raw: dict[str, Any], source: str, *, truncated: bool = False) -> dict[str, Any]:
+    """Apply the code-side rules to the model's verdicts.
+
+    - A fact marked supported needs evidence that is really in a source.
+    - An absence claim has nothing to quote; the model's check stands unless it only
+      saw part of the document. The wording must actually be negative, so a positive
+      claim cannot skip the quote requirement by calling itself an absence.
+    - Opinions are recorded but not counted for or against the draft.
+    """
     claims = []
     for c in (raw or {}).get("claims") or []:
         if not isinstance(c, dict):
             continue
-        model_verdict = str(c.get("verdict") or "").strip().lower()
-        verdict = model_verdict if model_verdict in ("supported", "unsupported", "contradicted") else "unsupported"
-        evidence = str(c.get("evidence") or "")
         claim = str(c.get("claim") or "")
+        evidence = str(c.get("evidence") or "")
+        model_verdict = str(c.get("verdict") or "").strip().lower()
+        negative = bool(_ABSENCE.search(claim))
+        kind = str(c.get("type") or "").strip().lower()
+        if kind not in ("fact", "absence", "judgment"):
+            kind = "absence" if negative and not evidence.strip() else "fact"
+        if kind == "absence" and not negative:
+            kind = "fact"
+        # "It does not ..." labelled as a fact still has nothing to quote.
+        if kind == "fact" and not evidence.strip() and _PLAIN_ABSENCE.search(claim):
+            kind = "absence"
         anchored = evidence_anchored(evidence, source)
-        absence = bool(_ABSENCE.search(claim)) and not evidence.strip()
-        # "Supported" needs evidence that is really in the source — except a claim that
-        # something is absent, which has nothing to quote.
-        if verdict == "supported" and not anchored and not absence:
+
+        if model_verdict == "contradicted":
+            verdict = "contradicted"
+        elif kind == "judgment":
+            verdict = "opinion"
+        elif model_verdict != "supported":
             verdict = "unsupported"
+        elif kind == "absence":
+            verdict = "unsupported" if truncated else "supported"
+        else:
+            verdict = "supported" if anchored else "unsupported"
         claims.append(
             {
                 "where": str(c.get("where") or ""),
                 "claim": claim,
+                "type": kind,
                 "model_verdict": model_verdict,
                 "verdict": verdict,
-                "absence_claim": absence,
                 "evidence": evidence,
                 "evidence_anchored": anchored,
             }
         )
-    supported = sum(1 for c in claims if c["verdict"] == "supported")
+    checked = [c for c in claims if c["verdict"] != "opinion"]
+    supported = sum(1 for c in checked if c["verdict"] == "supported")
     return {
         "claims": claims,
-        "n_claims": len(claims),
-        "n_unsupported": sum(1 for c in claims if c["verdict"] != "supported"),
-        "precision": (supported / len(claims)) if claims else 0.0,
+        "n_claims": len(checked),
+        "n_opinions": len(claims) - len(checked),
+        "n_unsupported": len(checked) - supported,
+        # A check that returned nothing at all is not a pass.
+        "precision": (supported / len(checked)) if checked else (1.0 if claims else 0.0),
     }
 
 
@@ -665,8 +763,8 @@ def suggest_fixes(gold_rows: list[dict[str, Any]]) -> list[str]:
 
 
 _FIX_HINT = {
-    ("gender_inclusive", "Yes", "No"): "tighten the rubric — 'Indigenous people' alone is not gender-inclusive language; require MMIWR/Relatives or explicit LGBTQ/Two-Spirit wording.",
-    ("gender_inclusive", "No", "Yes"): "add 'Relatives'/'persons' framing examples that reviewers count as inclusive.",
+    ("gender_inclusive", "Yes", "No"): "framing is still women-only; a passing mention of other people does not expand it.",
+    ("gender_inclusive", "No", "Yes"): "Persons, People, Relatives and Two-Spirit framing all count as inclusive.",
     ("mechanisms", "Yes", "No"): "require a reporting/oversight duty the document itself imposes; a parent law's duty does not count.",
     ("mechanisms", "No", "Yes"): "list reporting-to-legislature and data-collection duties as mechanisms explicitly.",
     ("prevention_efforts", "Yes", "No"): "awareness days and statements are not prevention programs unless they fund or require one.",

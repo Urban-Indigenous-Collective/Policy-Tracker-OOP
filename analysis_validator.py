@@ -121,23 +121,21 @@ def normalize_expl_for_eval(eval_value: EvalAnswer, expl: str) -> str:
     return strip_preamble(expl).strip()
 
 
-_MMIWR_GENDER_EXPL = (
-    "Uses Missing and Murdered Indigenous Women and Relatives (MMIWR) framing — "
-    "'Women and Relatives' is treated as gender-inclusive language (not women-only)."
-)
-
-
-def apply_mmiwr_gender_inclusive_fix(analysis: BillAnalysis, *texts: str) -> List[str]:
-    """Upgrade gender_inclusive to Yes when MMIWR / Women and Relatives appears."""
-    from analysis_context import has_mmiwr_gender_inclusive_framing
+def apply_expanded_framing_fix(analysis: BillAnalysis, *texts: str) -> List[str]:
+    """Upgrade gender_inclusive to Yes when the text uses framing past women-only."""
+    from analysis_context import expanded_gender_framing
 
     if analysis.gender_inclusive_eval == EvalAnswer.YES:
         return []
-    if not has_mmiwr_gender_inclusive_framing(*texts):
+    phrase = expanded_gender_framing(*texts)
+    if not phrase:
         return []
     analysis.gender_inclusive_eval = EvalAnswer.YES
-    analysis.gender_inclusive_expl = _MMIWR_GENDER_EXPL
-    return ["gender_inclusive: upgraded to Yes for MMIWR / Women and Relatives framing"]
+    analysis.gender_inclusive_expl = (
+        f"Uses '{phrase}' framing, which expands past women-only language and is "
+        "treated as gender-inclusive."
+    )
+    return [f"gender_inclusive: upgraded to Yes for '{phrase}' framing"]
 
 
 def quote_in_source(quote: str, source_text: str) -> bool:
@@ -372,7 +370,7 @@ def validate_bill_analysis(
         warnings.append("prevention_efforts_expl provided but prevention_efforts_eval is not Yes")
 
     warnings.extend(validate_categories(analysis.categories))
-    warnings.extend(apply_mmiwr_gender_inclusive_fix(analysis, source_text))
+    warnings.extend(apply_expanded_framing_fix(analysis, source_text))
     warnings.extend(filter_invented_instruments(analysis, source_text, related_text))
 
     analysis.gender_inclusive_expl = normalize_expl_for_eval(

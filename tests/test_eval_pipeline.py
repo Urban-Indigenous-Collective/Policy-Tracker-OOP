@@ -260,3 +260,71 @@ def test_legiscan_document_type():
                              ("S4266A", "bill"), ("HB05409", "bill"), ("SR37", "resolution")]:
         assert legiscan_document_type({"bill_number": number}) == expected, number
     assert legiscan_document_type({}) is None
+
+
+def _claims(*claims, source="The task force shall report annually. 2SSB 5477, Regular Session.", **kw):
+    return ep.parse_claimcheck({"claims": list(claims)}, source, **kw)
+
+
+def test_true_absence_claim_passes_and_found_one_is_contradicted():
+    parsed = _claims(
+        {"claim": "The bill does not require survivor input", "type": "absence", "verdict": "supported", "evidence": ""},
+        {"claim": "No reporting is required", "type": "absence", "verdict": "contradicted", "evidence": "shall report annually"},
+    )
+    assert [c["verdict"] for c in parsed["claims"]] == ["supported", "contradicted"]
+    assert parsed["n_unsupported"] == 1
+
+
+def test_absence_cannot_be_confirmed_on_a_truncated_document():
+    parsed = _claims(
+        {"claim": "The bill does not fund training", "type": "absence", "verdict": "supported", "evidence": ""},
+        truncated=True,
+    )
+    assert parsed["claims"][0]["verdict"] == "unsupported"
+
+
+def test_positive_claim_cannot_skip_the_quote_by_calling_itself_an_absence():
+    parsed = _claims({"claim": "The bill creates a $2M fund", "type": "absence", "verdict": "supported", "evidence": ""})
+    assert parsed["claims"][0]["type"] == "fact"
+    assert parsed["claims"][0]["verdict"] == "unsupported"
+
+
+def test_opinions_are_recorded_but_not_counted():
+    parsed = _claims(
+        {"claim": "This is a strong first step", "type": "judgment", "verdict": "opinion", "evidence": ""},
+        {"claim": "Requires annual reports", "type": "fact", "verdict": "supported", "evidence": "shall report annually"},
+    )
+    assert (parsed["n_claims"], parsed["n_opinions"], parsed["n_unsupported"], parsed["precision"]) == (1, 1, 0, 1.0)
+    assert ep.parse_claimcheck({"claims": []}, "x")["precision"] == 0.0
+
+
+def test_evidence_matching_ignores_punctuation_and_accepts_short_numbers():
+    source = "SECTION 2. The task force -- shall report, annually. 2SSB 5477."
+    assert ep.evidence_anchored("The task force shall report annually", source)
+    assert ep.evidence_anchored("2SSB 5477", source)
+    assert not ep.evidence_anchored("shall", source)
+    assert not ep.evidence_anchored("appropriates five million dollars for county jails", source)
+
+
+def test_checker_is_shown_the_record_metadata():
+    data = {"Bill Number": "HB 5", "Sponsors of the Legislation": "Rep A", "Indigenous Sponsorship": "Rep A (Assiniboine)", "Summary": "draft text"}
+    legiscan = {"url": "https://legiscan.com/UT/bill/HB5/2020", "bill_data": data, "compiled": {}}
+    meta = ep.record_metadata(legiscan)
+    assert "Rep A (Assiniboine)" in meta and "Bill Number: HB 5" in meta and "draft text" not in meta
+    assert "Record metadata:" in ep.build_claimcheck_user(legiscan, "text", "", primary_limit=100)[0]
+    page = ep.record_metadata({"url": "https://www.justice.gov/x", "bill_data": data})
+    assert page == "Indigenous Sponsorship: Rep A (Assiniboine)"
+
+
+def test_same_executive_order_or_public_law_written_two_ways_is_one_key():
+    assert ep.law_or_eo_set([{"name": "Executive Order 14053"}]) == ep.law_or_eo_set(
+        [{"name": "Executive Order No. 14053 (2021)"}]
+    )
+    assert ep.instrument_keys("Executive Order No. 99123") == ep.instrument_keys("EO 99123 (2030)")
+    assert ep.instrument_keys("Public Law 999-12") == ep.instrument_keys("Pub. L. 999-12, enacted 2030")
+
+
+def test_plain_absence_typed_as_fact_is_still_an_absence():
+    parsed = _claims({"claim": "The document is not a law or executive order", "type": "fact", "verdict": "supported", "evidence": ""})
+    assert (parsed["claims"][0]["type"], parsed["claims"][0]["verdict"]) == ("absence", "supported")
+

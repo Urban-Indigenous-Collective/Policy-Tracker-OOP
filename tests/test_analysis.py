@@ -161,7 +161,7 @@ def test_mmiwr_framing_upgrades_gender_inclusive_eval():
     assert analysis is not None
     assert analysis.gender_inclusive_eval == EvalAnswer.YES
     assert "Women and Relatives" in analysis.gender_inclusive_expl
-    assert any("MMIWR" in w for w in warnings)
+    assert any("upgraded to Yes" in w for w in warnings)
 
 
 class MockLLMProvider:

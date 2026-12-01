@@ -218,7 +218,8 @@ def cmd_score(args) -> int:
             user, cut2 = ep.build_claimcheck_user(s, primary, related, primary_limit=args.primary_limit)
             raw = _complete(provider, ep.CLAIMCHECK_SYSTEM, user, ep.CLAIMCHECK_SCHEMA)
             row["claimcheck_raw"] = raw
-            row["claimcheck"] = ep.parse_claimcheck(raw, source)
+            claim_source = f"{source}\n{ep.record_metadata(s)}"
+            row["claimcheck"] = ep.parse_claimcheck(raw, claim_source, truncated=cut2)
             row["truncated"] = cut1 or cut2
             row["status"] = "ok"
         except Exception as exc:  # noqa: BLE001
