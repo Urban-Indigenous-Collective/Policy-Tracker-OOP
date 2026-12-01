@@ -3,7 +3,13 @@
     "id": "savannas-act",
     "name": "Savanna's Act",
     "short_label": "Savanna's Act",
-    "aliases": ["Savanna's Act", "Savannas Act", "25 U.S.C. 5701", "25 U.S.C. 5704", "25 U.S.C. 5705"],
+    "aliases": [
+      "Savanna's Act",
+      "Savannas Act",
+      "25 U.S.C. 5701",
+      "25 U.S.C. 5704",
+      "25 U.S.C. 5705"
+    ],
     "jurisdiction": "National",
     "type": "law",
     "cite": "Pub. L. 116-165, 134 Stat. 760 (2020); codified at 25 U.S.C. 5701-5705",
@@ -28,13 +34,22 @@
     "parents": [],
     "source_url": "https://www.justice.gov/tribal/mmip/SavannasAct",
     "confirmed": false,
-    "reviewer_note": "Established text drafted from DOJ's Savanna's Act implementation page and secondary search summaries, not the enrolled statute itself. Verify section numbers (5704 guidelines / 5705 reporting) and pull verbatim requirement text from https://www.govinfo.gov/link/uscode/25/5704 and /5705 before use as parent-law context in production."
+    "reviewer_note": "Established text drafted from DOJ's Savanna's Act implementation page and secondary search summaries, not the enrolled statute itself. Verify section numbers (5704 guidelines / 5705 reporting) and pull verbatim requirement text from https://www.govinfo.gov/link/uscode/25/5704 and /5705 before use as parent-law context in production.",
+    "kind": "law_or_eo",
+    "gold_refs": [],
+    "reviewed_pinpoints": []
   },
   {
     "id": "not-invisible-act-2020",
     "name": "Not Invisible Act",
     "short_label": "Not Invisible Act",
-    "aliases": ["Not Invisible Act", "Not Invisible Act of 2019", "Not Invisible Act of 2020", "Pub. L. 116-166"],
+    "aliases": [
+      "Not Invisible Act",
+      "Not Invisible Act of 2019",
+      "Not Invisible Act of 2019 (Pub. L. 116-166)",
+      "Not Invisible Act of 2020",
+      "Pub. L. 116-166"
+    ],
     "jurisdiction": "National",
     "type": "law",
     "cite": "Pub. L. 116-166, 134 Stat. 766 (2020)",
@@ -57,15 +72,31 @@
       }
     ],
     "parents": [],
-    "source_url": "https://www.bia.gov/service/not-invisible-act-commission/what-not-invisible-act-commission",
+    "source_url": "https://www.govinfo.gov/content/pkg/PLAW-116publ166/pdf/PLAW-116publ166.pdf",
     "confirmed": false,
-    "reviewer_note": "Commission transmitted recommendations Nov 1 2023 ('Not One More' report); DOJ/DOI responded Mar 5 2024. Pull the enacted bill text (Pub. L. 116-166) for verbatim requirement wording before relying on this entry for compliance-gap findings."
+    "reviewer_note": "Commission transmitted recommendations Nov 1 2023 ('Not One More' report); DOJ/DOI responded Mar 5 2024. Pull the enacted bill text (Pub. L. 116-166) for verbatim requirement wording before relying on this entry for compliance-gap findings.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "1",
+      "27",
+      "28",
+      "36"
+    ],
+    "reviewed_pinpoints": [
+      "§4(c)(2)(C) (gold #1, #27, #28)",
+      "§4 (gold #36)"
+    ]
   },
   {
     "id": "eo-13898-operation-lady-justice",
     "name": "Executive Order 13898 - Task Force on Missing and Murdered American Indians and Alaska Natives (Operation Lady Justice)",
     "short_label": "EO 13898",
-    "aliases": ["Executive Order 13898", "EO 13898", "E.O. 13898", "Operation Lady Justice"],
+    "aliases": [
+      "Executive Order 13898",
+      "EO 13898",
+      "E.O. 13898",
+      "Operation Lady Justice"
+    ],
     "jurisdiction": "National",
     "type": "executive_order",
     "cite": "E.O. 13898, 84 Fed. Reg. 66059 (Nov. 26, 2019)",
@@ -90,13 +121,20 @@
     "parents": [],
     "source_url": "https://www.justice.gov/ht/media/1226361/dl",
     "confirmed": false,
-    "reviewer_note": "Task force terminated per its own two-year sunset; EO 14053 (2021) picked up the mission without reviving this order by name. Confirm whether any later order extended it before treating its reporting requirements as still operative."
+    "reviewer_note": "Task force terminated per its own two-year sunset; EO 14053 (2021) picked up the mission without reviving this order by name. Confirm whether any later order extended it before treating its reporting requirements as still operative.",
+    "kind": "law_or_eo",
+    "gold_refs": [],
+    "reviewed_pinpoints": []
   },
   {
     "id": "eo-14053-mmip",
     "name": "Executive Order 14053 - Improving Public Safety and Criminal Justice for Native Americans and Addressing the Crisis of Missing or Murdered Indigenous People",
     "short_label": "EO 14053",
-    "aliases": ["Executive Order 14053", "EO 14053", "E.O. 14053"],
+    "aliases": [
+      "Executive Order 14053",
+      "EO 14053",
+      "E.O. 14053"
+    ],
     "jurisdiction": "National",
     "type": "executive_order",
     "cite": "E.O. 14053, 86 Fed. Reg. 64337 (Nov. 15, 2021)",
@@ -111,16 +149,33 @@
         "due": null
       }
     ],
-    "parents": ["savannas-act", "not-invisible-act-2020"],
-    "source_url": "https://www.govinfo.gov/link/cpd/executiveorder/14053",
+    "parents": [
+      "savannas-act",
+      "not-invisible-act-2020"
+    ],
+    "source_url": "https://www.govinfo.gov/app/details/DCPD-202100955",
     "confirmed": false,
-    "reviewer_note": "Parent links (Savanna's Act, Not Invisible Act) are drafted from the order's own stated framing, not a legal 'amends' relationship — EO 14053 does not change either statute's text. Verify against the Federal Register text at https://www.govinfo.gov/content/pkg/FR-2021-11-18/pdf before relying on the parent chain for compliance findings."
+    "reviewer_note": "Parent links (Savanna's Act, Not Invisible Act) are drafted from the order's own stated framing, not a legal 'amends' relationship — EO 14053 does not change either statute's text. Verify against the Federal Register text at https://www.govinfo.gov/content/pkg/FR-2021-11-18/pdf before relying on the parent chain for compliance findings.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "1",
+      "27",
+      "36"
+    ],
+    "reviewed_pinpoints": [
+      "§§2 and 4(a) (gold #36)"
+    ]
   },
   {
     "id": "vawa-2022-tribal-provisions",
     "name": "Violence Against Women Act Reauthorization Act of 2022 - Tribal Title",
     "short_label": "VAWA 2022 Tribal Title",
-    "aliases": ["VAWA 2022", "Violence Against Women Act Reauthorization Act of 2022", "VAWA Reauthorization 2022", "special tribal criminal jurisdiction"],
+    "aliases": [
+      "VAWA 2022",
+      "Violence Against Women Act Reauthorization Act of 2022",
+      "VAWA Reauthorization 2022",
+      "special tribal criminal jurisdiction"
+    ],
     "jurisdiction": "National",
     "type": "law",
     "cite": "Pub. L. 117-103, Div. W (2022)",
@@ -138,13 +193,20 @@
     "parents": [],
     "source_url": "https://www.justice.gov/tribal/2013-and-2022-reauthorizations-violence-against-women-act-vawa",
     "confirmed": false,
-    "reviewer_note": "MMIP connection in the gold set is advocacy framing (NCAI, tribal leaders citing VAWA 2022 as an MMIP tool), not a direct statutory MMIP provision — confirm this framing is appropriate before using VAWA 2022 as a 'parent law' for an MMIP bill's compliance findings rather than just general tribal-jurisdiction context."
+    "reviewer_note": "MMIP connection in the gold set is advocacy framing (NCAI, tribal leaders citing VAWA 2022 as an MMIP tool), not a direct statutory MMIP provision — confirm this framing is appropriate before using VAWA 2022 as a 'parent law' for an MMIP bill's compliance findings rather than just general tribal-jurisdiction context.",
+    "kind": "law_or_eo",
+    "gold_refs": [],
+    "reviewed_pinpoints": []
   },
   {
     "id": "tloa-2010",
     "name": "Tribal Law and Order Act of 2010",
     "short_label": "Tribal Law and Order Act",
-    "aliases": ["Tribal Law and Order Act", "Tribal Law and Order Act of 2010", "TLOA"],
+    "aliases": [
+      "Tribal Law and Order Act",
+      "Tribal Law and Order Act of 2010",
+      "TLOA"
+    ],
     "jurisdiction": "National",
     "type": "law",
     "cite": "Pub. L. 111-211, Title II (2010)",
@@ -169,45 +231,78 @@
     "parents": [],
     "source_url": "https://bja.ojp.gov/sites/g/files/xyckuh186/files/Publications/TLOAESAQuickReferenceChecklist.pdf",
     "confirmed": false,
-    "reviewer_note": "The Sec. 303 heading quote is from a table of contents listing, not the operative section text — confirm against Pub. L. 111-211 Title II text before treating it as a verbatim requirement quote."
+    "reviewer_note": "The Sec. 303 heading quote is from a table of contents listing, not the operative section text — confirm against Pub. L. 111-211 Title II text before treating it as a verbatim requirement quote.",
+    "kind": "law_or_eo",
+    "gold_refs": [],
+    "reviewed_pinpoints": []
   },
   {
     "id": "doj-mmip-initiative-2019",
     "name": "DOJ Missing and Murdered Indigenous Persons Initiative (November 2019)",
     "short_label": "DOJ MMIP Initiative (2019)",
-    "aliases": ["MMIP Initiative", "Missing and Murdered Indigenous Persons Initiative", "National Strategy to Address Missing and Murdered Indigenous Persons"],
+    "aliases": [
+      "MMIP Initiative",
+      "Missing and Murdered Indigenous Persons Initiative",
+      "National Strategy to Address Missing and Murdered Indigenous Persons"
+    ],
     "jurisdiction": "National",
     "type": "initiative",
     "cite": "DOJ press release, Nov. 22, 2019 (no public law)",
     "status": "superseded",
     "established": "Attorney General William Barr launched this DOJ initiative on Nov. 22, 2019, placing dedicated MMIP coordinators in U.S. Attorney's offices across 11 states (including Oklahoma) to build more coordinated law enforcement protocols for MMIP cases, with an initial $1.5M DOJ investment and involvement from the FBI, Office of Tribal Justice, OJP, and OVW. Administrative initiative, not a statute or executive order; later superseded in scope by the 2023 MMIP Regional Outreach Program.",
     "requirements": [],
-    "parents": ["eo-13898-operation-lady-justice"],
+    "parents": [
+      "eo-13898-operation-lady-justice"
+    ],
     "source_url": "https://www.justice.gov/opa/pr/attorney-general-william-p-barr-launches-national-strategy-address-missing-and-murdered",
     "confirmed": false,
-    "reviewer_note": "Parent link to EO 13898 reflects they were announced in the same period under the same administration priority, not a legal dependency — verify this characterization. No binding 'requirements' identified for this administrative initiative; it funds/staffs rather than mandates."
+    "reviewer_note": "Parent link to EO 13898 reflects they were announced in the same period under the same administration priority, not a legal dependency — verify this characterization. No binding 'requirements' identified for this administrative initiative; it funds/staffs rather than mandates.",
+    "kind": "administrative",
+    "gold_refs": [
+      "12",
+      "36"
+    ],
+    "reviewed_pinpoints": []
   },
   {
     "id": "doj-mmip-regional-outreach-program-2023",
     "name": "DOJ Missing or Murdered Indigenous Persons Regional Outreach Program",
     "short_label": "MMIP Regional Outreach Program",
-    "aliases": ["MMIP Regional Outreach Program", "Missing or Murdered Indigenous Persons Regional Outreach Program"],
+    "aliases": [
+      "MMIP Regional Outreach Program",
+      "Missing or Murdered Indigenous Persons Regional Outreach Program"
+    ],
     "jurisdiction": "National",
     "type": "initiative",
     "cite": "DOJ press release 23-707 (June 2023)",
     "status": "enacted",
     "established": "DOJ initiative (announced June 2023) permanently placing five dedicated MMIP Assistant U.S. Attorneys and five MMIP Coordinators across five designated regions to support U.S. Attorney's offices on MMIP cases, succeeding the ad hoc 2019 coordinator placements.",
     "requirements": [],
-    "parents": ["doj-mmip-initiative-2019"],
+    "parents": [
+      "doj-mmip-initiative-2019"
+    ],
     "source_url": "https://www.justice.gov/opa/pr/justice-department-launches-missing-or-murdered-indigenous-persons-regional-outreach-program",
     "confirmed": false,
-    "reviewer_note": "Administrative program, not a statute; used in the plan mainly to resolve 'implements the Regional Outreach Program' mentions on individual USAO press releases to their parent announcement."
+    "reviewer_note": "Administrative program, not a statute; used in the plan mainly to resolve 'implements the Regional Outreach Program' mentions on individual USAO press releases to their parent announcement.",
+    "kind": "administrative",
+    "gold_refs": [
+      "1",
+      "27"
+    ],
+    "reviewed_pinpoints": []
   },
   {
     "id": "ok-sb172-idas-law",
     "name": "Ida's Law (Oklahoma SB172, 2021)",
     "short_label": "Ida's Law",
-    "aliases": ["Ida's Law", "Idas Law", "SB172", "SB 172", "Office of Liaison for Missing and Murdered Indigenous Persons", "74 O.S. 150.12A-1"],
+    "aliases": [
+      "Ida's Law",
+      "Idas Law",
+      "SB172",
+      "SB 172",
+      "Office of Liaison for Missing and Murdered Indigenous Persons",
+      "74 O.S. 150.12A-1"
+    ],
     "jurisdiction": "OK",
     "type": "bill",
     "cite": "OK SB172 (2021), codified at 74 O.S. Sec. 150.12A-1",
@@ -223,15 +318,26 @@
       }
     ],
     "parents": [],
-    "source_url": "https://law.justia.com/codes/oklahoma/2022/title-74/section-74-150-12a-1/",
+    "source_url": "https://www.oklegislature.gov/cf_pdf/2021-22%20ENR/SB/SB172%20ENR.PDF",
     "confirmed": false,
-    "reviewer_note": "OSBI advisory (nixle.us) indicates OSBI began implementing despite funding gaps as of its publication — confirm current Office status and funding before treating the Office as established-in-fact. This is the gold-set OK HB4128 ($400k OSBI appropriation) parent law — see GOLD_SET.md entry 39."
+    "reviewer_note": "OSBI advisory (nixle.us) indicates OSBI began implementing despite funding gaps as of its publication — confirm current Office status and funding before treating the Office as established-in-fact. This is the gold-set OK HB4128 ($400k OSBI appropriation) parent law — see GOLD_SET.md entry 39.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "39"
+    ],
+    "reviewed_pinpoints": [
+      "74 O.S. §150.12A-1 (gold #39)"
+    ]
   },
   {
     "id": "nm-hb278-2019-mmiw-task-force",
     "name": "New Mexico Missing and Murdered Indigenous Women Task Force (HB 278, 2019)",
     "short_label": "NM HB278 (2019)",
-    "aliases": ["HB278", "HB 278", "Missing and Murdered Indigenous Women Task Force"],
+    "aliases": [
+      "HB278",
+      "HB 278",
+      "Missing and Murdered Indigenous Women Task Force"
+    ],
     "jurisdiction": "NM",
     "type": "bill",
     "cite": "NM HB278 (2019)",
@@ -249,18 +355,31 @@
     "parents": [],
     "source_url": "https://www.nmlegis.gov/Sessions/19%20Regular/bills/house/HB0278.html",
     "confirmed": false,
-    "reviewer_note": "A 2021 bill, HB208, reportedly proposed extending this task force through FY2022 with added funding — search results did not confirm whether HB208 was enacted; verify before treating it as a successor/parent here."
+    "reviewer_note": "NM HB208 (2021) stayed in committee; it did not extend this task force and is not a parent of anything in the registry (plan §1b). Reviewed gold rows #38 and #40 cite HB278 §1(G) and the Dec 2020 task-force report.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "38",
+      "40",
+      "24a"
+    ],
+    "reviewed_pinpoints": [
+      "§1(G) (gold #38)"
+    ]
   },
   {
     "id": "nm-eo-2021-013-mmiwr-task-force",
     "name": "New Mexico Executive Order 2021-013 - MMIWR Task Force",
     "short_label": "NM EO 2021-013",
-    "aliases": ["Executive Order 2021-013", "EO 2021-013", "E.O. 2021-013"],
+    "aliases": [
+      "Executive Order 2021-013",
+      "EO 2021-013",
+      "E.O. 2021-013"
+    ],
     "jurisdiction": "NM",
     "type": "executive_order",
     "cite": "NM Executive Order 2021-013",
     "status": "superseded",
-    "established": "Governor Michelle Lujan Grisham signed this order creating the New Mexico Missing and Murdered Indigenous Women and Relatives (MMIWR) Task Force as the successor to the 2019 HB278 task force. That task force developed and, in May 2022, released the MMIWR State Response Plan. Reporting from late 2023 indicates this task force had since been wound down.",
+    "established": "Governor Michelle Lujan Grisham signed this order creating the New Mexico Missing and Murdered Indigenous Women and Relatives (MMIWR) Task Force after the 2019 HB278 task force reported. That task force developed and, in May 2022, released the MMIWR State Response Plan. Reporting from late 2023 indicates this task force had since been wound down.",
     "requirements": [
       {
         "summary": "Task force must develop a State Response Plan and present proposed legislation to legislative interim committees.",
@@ -270,32 +389,59 @@
         "due": "2022-05-05"
       }
     ],
-    "parents": ["nm-hb278-2019-mmiw-task-force"],
+    "parents": [
+      "nm-hb278-2019-mmiw-task-force"
+    ],
     "source_url": "https://www.iad.nm.gov/wp-content/uploads/2022/05/MMIWR_ResponsePlan2022_FINAL.pdf",
     "confirmed": false,
-    "reviewer_note": "The requirement quote matches language already verified elsewhere in this repo's tests (tests/test_analysis_cleanup.py MMIP_DOC) against the actual MMIWR State Response Plan PDF, so confidence here is higher than most entries, but a reviewer should still confirm it against the order's own text, not just the plan PDF. Confirm the task force's wind-down date before treating 'status: superseded' as current."
+    "reviewer_note": "The requirement quote matches language already verified elsewhere in this repo's tests (tests/test_analysis_cleanup.py MMIP_DOC) against the actual MMIWR State Response Plan PDF, so confidence here is higher than most entries, but a reviewer should still confirm it against the order's own text, not just the plan PDF. Confirm the task force's wind-down date before treating 'status: superseded' as current.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "40",
+      "24a"
+    ],
+    "reviewed_pinpoints": [
+      "¶¶1 and 9 (gold #40)"
+    ]
   },
   {
     "id": "nm-state-response-plan-2022",
     "name": "New Mexico MMIWR State Response Plan (2022)",
     "short_label": "NM MMIWR State Response Plan (2022)",
-    "aliases": ["State Response Plan", "MMIWR State Response Plan", "MMIWR Response Plan"],
+    "aliases": [
+      "State Response Plan",
+      "MMIWR State Response Plan",
+      "MMIWR Response Plan"
+    ],
     "jurisdiction": "NM",
     "type": "plan",
     "cite": "NM IAD, MMIWR State Response Plan (May 2022)",
     "status": "enacted",
     "established": "The deliverable of EO 2021-013's task force: a statewide plan with objectives for law enforcement training, data collection, prevention/education, and victim services on MMIWR cases, released May 2022 by the NM Indian Affairs Department.",
     "requirements": [],
-    "parents": ["nm-eo-2021-013-mmiwr-task-force"],
+    "parents": [
+      "nm-eo-2021-013-mmiwr-task-force"
+    ],
     "source_url": "https://www.iad.nm.gov/wp-content/uploads/2022/05/MMIWR_ResponsePlan2022_FINAL.pdf",
     "confirmed": false,
-    "reviewer_note": "This is the gold-set entry 40 parent plan (Pending receWxgNFMHDcOUAF) and the parent for entry 41's NM MMIP Resources directory (Pending recqmolTkdZRHpcQt). Implementation pages under this plan should resolve here, not re-invent a new instrument."
+    "reviewer_note": "This is the gold-set entry 40 parent plan (Pending receWxgNFMHDcOUAF) and the parent for entry 41's NM MMIP Resources directory (Pending recqmolTkdZRHpcQt). Implementation pages under this plan should resolve here, not re-invent a new instrument.",
+    "kind": "plan",
+    "gold_refs": [
+      "24a",
+      "24b",
+      "41"
+    ],
+    "reviewed_pinpoints": []
   },
   {
     "id": "nm-sjm2-2024",
     "name": "New Mexico Senate Joint Memorial 2 (2024) - MMIWR Task Force",
     "short_label": "NM SJM2 (2024)",
-    "aliases": ["SJM2", "SJM 2", "Senate Joint Memorial 2"],
+    "aliases": [
+      "SJM2",
+      "SJM 2",
+      "Senate Joint Memorial 2"
+    ],
     "jurisdiction": "NM",
     "type": "resolution",
     "cite": "NM SJM2 (2024), passed Feb. 15, 2024 (memorial; no governor signature required)",
@@ -310,16 +456,30 @@
         "due": null
       }
     ],
-    "parents": ["nm-eo-2021-013-mmiwr-task-force"],
+    "parents": [
+      "nm-eo-2021-013-mmiwr-task-force"
+    ],
     "source_url": "https://www.nmlegis.gov/Sessions/24%20Regular/memorials/senate/SJM002.html",
     "confirmed": false,
-    "reviewer_note": "This is the GOLD_SET.md entry-24 instrument (Rushika Dias gold bill, Pending recioL037qKfpufOG) and the record that collides with the separate NM DOJ implementation page recAt9YNGiWt8rJpg under the old Bill Number dedup key — see G9. A memorial 'requests' rather than 'requires', so treat its own requirement as non-binding when scoring parent-requirement compliance."
+    "reviewer_note": "This is the GOLD_SET.md entry-24 instrument (Rushika Dias gold bill, Pending recioL037qKfpufOG) and the record that collides with the separate NM DOJ implementation page recAt9YNGiWt8rJpg under the old Bill Number dedup key — see G9. A memorial 'requests' rather than 'requires', so treat its own requirement as non-binding when scoring parent-requirement compliance.",
+    "kind": "memorial",
+    "gold_refs": [
+      "24a",
+      "24b"
+    ],
+    "reviewed_pinpoints": []
   },
   {
     "id": "co-sb22-150-ommir",
     "name": "Colorado Missing and Murdered Indigenous Relatives Act (SB22-150)",
     "short_label": "CO SB22-150",
-    "aliases": ["SB22-150", "SB 22-150", "Missing and Murdered Indigenous Relatives Act", "Office of the Liaison for Missing and Murdered Indigenous Relatives", "OMMIR"],
+    "aliases": [
+      "SB22-150",
+      "SB 22-150",
+      "Missing and Murdered Indigenous Relatives Act",
+      "Office of the Liaison for Missing and Murdered Indigenous Relatives",
+      "OMMIR"
+    ],
     "jurisdiction": "CO",
     "type": "bill",
     "cite": "CO SB22-150 (2022); C.R.S. 24-33.5-2605 (dashboard)",
@@ -337,13 +497,24 @@
     "parents": [],
     "source_url": "https://leg.colorado.gov/bills/SB22-150",
     "confirmed": false,
-    "reviewer_note": "This is the gold-set entry 14 (Shalini Basu, Live reccVCqTblFXj6Knj). SB23-054 is a 2023 amendment, not yet modeled as a separate registry entry/parent link here; add it if a Pending record specifically implements SB23-054's added duties."
+    "reviewer_note": "This is the gold-set entry 14 (Shalini Basu, Live reccVCqTblFXj6Knj). SB23-054 is a 2023 amendment, not yet modeled as a separate registry entry/parent link here; add it if a Pending record specifically implements SB23-054's added duties.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "4",
+      "14"
+    ],
+    "reviewed_pinpoints": []
   },
   {
     "id": "mn-299a85-ommir",
     "name": "Minnesota Office for Missing and Murdered Indigenous Relatives (Minn. Stat. 299A.85)",
     "short_label": "MN Office of MMIR (299A.85)",
-    "aliases": ["Minn. Stat. 299A.85", "Minnesota Statutes 299A.85", "Office for Missing and Murdered Indigenous Relatives", "Office of Missing and Murdered Indigenous Relatives"],
+    "aliases": [
+      "Minn. Stat. 299A.85",
+      "Minnesota Statutes 299A.85",
+      "Office for Missing and Murdered Indigenous Relatives",
+      "Office of Missing and Murdered Indigenous Relatives"
+    ],
     "jurisdiction": "MN",
     "type": "law",
     "cite": "Minn. Stat. 299A.85",
@@ -361,13 +532,28 @@
     "parents": [],
     "source_url": "https://www.revisor.mn.gov/statutes/cite/299a.85",
     "confirmed": false,
-    "reviewer_note": "This is the gold-set entry 17 parent law (Shalini Basu, Live reclEifxdCtnrvGjY, MN SF36 reward fund) and relevant to gold entry 29 (MN HF111, task force + annual report + appropriation) and Rushika's MN SF4249 (entry 22). Due date above reflects the most recent LRL mandate listing found (next report due 2027-01-15); confirm the recurring due date pattern (is it always Jan 15?) against the statute text, not just one year's mandate listing."
+    "reviewer_note": "This is the gold-set entry 17 parent law (Shalini Basu, Live reclEifxdCtnrvGjY, MN SF36 reward fund) and relevant to gold entry 29 (MN HF111, task force + annual report + appropriation) and Rushika's MN SF4249 (entry 22). Due date above reflects the most recent LRL mandate listing found (next report due 2027-01-15); confirm the recurring due date pattern (is it always Jan 15?) against the statute text, not just one year's mandate listing.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "17",
+      "22"
+    ],
+    "reviewed_pinpoints": [
+      "subd. 5 (gold #17)",
+      "subd. 8 (gold #22)"
+    ]
   },
   {
     "id": "ut-hb41-2021-mmir-task-force",
     "name": "Utah Murdered and Missing Indigenous Relatives Task Force (HB41, 2021)",
     "short_label": "UT HB41 (2021)",
-    "aliases": ["HB41", "HB 41", "HB0041", "Murdered and Missing Indigenous Women and Girls Task Force", "Murdered and Missing Indigenous Relatives Task Force"],
+    "aliases": [
+      "HB41",
+      "HB 41",
+      "HB0041",
+      "Murdered and Missing Indigenous Women and Girls Task Force",
+      "Murdered and Missing Indigenous Relatives Task Force"
+    ],
     "jurisdiction": "UT",
     "type": "bill",
     "cite": "UT HB41 (2021); codified at Utah Code 36-29-107.5",
@@ -392,13 +578,27 @@
     "parents": [],
     "source_url": "https://le.utah.gov/~2021/bills/static/HB0041.html",
     "confirmed": false,
-    "reviewer_note": "This is the gold-set entry 13 parent law (Shalini Basu, Live recTllYTkMzKyEzw2, UT HB0480 'Amendments'). One 2023 task-force report attributes the enabling bill to 'HB 116' rather than HB41 — the Utah Legislature's own bill pages support HB41; flag and resolve this discrepancy before treating HB41 as settled."
+    "reviewer_note": "This is the gold-set entry 13 parent law (Shalini Basu, Live recTllYTkMzKyEzw2, UT HB0480 'Amendments'). One 2023 task-force report attributes the enabling bill to 'HB 116' rather than HB41 — the Utah Legislature's own bill pages support HB41; flag and resolve this discrepancy before treating HB41 as settled.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "13"
+    ],
+    "reviewed_pinpoints": [
+      "Utah Code §§63I-2-236(2) and 36-29-107.5 (gold #13)"
+    ]
   },
   {
     "id": "ks-ksa-75-774-training",
     "name": "Kansas Attorney General MMIP Law Enforcement Training Coordination (K.S.A. 75-774)",
     "short_label": "KS K.S.A. 75-774",
-    "aliases": ["K.S.A. 75-774", "75-774", "HB2008", "HB 2008", "SB455", "SB 455"],
+    "aliases": [
+      "K.S.A. 75-774",
+      "75-774",
+      "HB2008",
+      "HB 2008",
+      "SB455",
+      "SB 455"
+    ],
     "jurisdiction": "KS",
     "type": "law",
     "cite": "K.S.A. 75-774 (enacted via HB2008, L. 2021, ch. 24, Sec. 1, eff. July 1 2021)",
@@ -416,13 +616,25 @@
     "parents": [],
     "source_url": "https://ksrevisor.gov/statutes/chapters/ch75/075_007_0074.html",
     "confirmed": false,
-    "reviewer_note": "This is the gold-set entry 10 instrument (SB455, logged as the bill title even though SB455 itself did not pass — the enacted law is K.S.A. 75-774 via HB2008). A later HB2649 (2023-24) reportedly proposed adding an annual-report requirement to this statute; search results did not confirm it passed — verify before amending this entry's requirements. Rushika's KS HB2649 gold entry (21) may itself be describing that proposed amendment rather than a separate law; check which."
+    "reviewer_note": "This is the gold-set entry 10 instrument (SB455, logged as the bill title even though SB455 itself did not pass — the enacted law is K.S.A. 75-774 via HB2008). A later HB2649 (2023-24) reportedly proposed adding an annual-report requirement to this statute; search results did not confirm it passed — verify before amending this entry's requirements. Rushika's KS HB2649 gold entry (21) may itself be describing that proposed amendment rather than a separate law; check which.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "10",
+      "21"
+    ],
+    "reviewed_pinpoints": [
+      "K.S.A. 75-774, L. 2021 ch. 24 §1 (gold #21)"
+    ]
   },
   {
     "id": "ca-ab1854-2020",
     "name": "California AB1854 (2019-2020) - Missing or Murdered Native American Women Task Force",
     "short_label": "CA AB1854",
-    "aliases": ["AB1854", "AB 1854", "Missing or Murdered Native American Women Task Force"],
+    "aliases": [
+      "AB1854",
+      "AB 1854",
+      "Missing or Murdered Native American Women Task Force"
+    ],
     "jurisdiction": "CA",
     "type": "bill",
     "cite": "CA AB1854 (2019-2020 Reg. Session)",
@@ -432,13 +644,19 @@
     "parents": [],
     "source_url": "https://calmatters.digitaldemocracy.org/bills/ca_201920200ab1854",
     "confirmed": false,
-    "reviewer_note": "IMPORTANT CONFLICT: GOLD_SET.md entry 3 logs this bill as reviewer-approved ('Marked as approved', 'Reviewer requested a second review') with no bill status recorded, but this search found no evidence AB1854 passed — it may have died in committee. Verify the enrolled/chaptered status directly on leginfo.legislature.ca.gov before treating 'status: enacted' or before using this as a parent-law citation for compliance findings. Left as 'unclear' rather than guessing."
+    "reviewer_note": "IMPORTANT CONFLICT: GOLD_SET.md entry 3 logs this bill as reviewer-approved ('Marked as approved', 'Reviewer requested a second review') with no bill status recorded, but this search found no evidence AB1854 passed — it may have died in committee. Verify the enrolled/chaptered status directly on leginfo.legislature.ca.gov before treating 'status: enacted' or before using this as a parent-law citation for compliance findings. Left as 'unclear' rather than guessing.",
+    "kind": "companion",
+    "gold_refs": [],
+    "reviewed_pinpoints": []
   },
   {
     "id": "wa-mmiwp-task-force-2021",
     "name": "Washington Missing and Murdered Indigenous Women and People Task Force (2021)",
     "short_label": "WA MMIWP Task Force",
-    "aliases": ["MMIWP Task Force", "Missing and Murdered Indigenous Women and People Task Force"],
+    "aliases": [
+      "MMIWP Task Force",
+      "Missing and Murdered Indigenous Women and People Task Force"
+    ],
     "jurisdiction": "WA",
     "type": "bill",
     "cite": "WA Legislature, 2021 session (task force administered by the Attorney General's Office)",
@@ -456,29 +674,49 @@
     "parents": [],
     "source_url": "https://www.atg.wa.gov/washington-state-missing-and-murdered-indigenous-women-and-people-task-force",
     "confirmed": false,
-    "reviewer_note": "Gold-set entry 16 (Shalini Basu, Live recgnJxKfYQd0ktlP, WA HB1177 Cold Case Investigations Unit) and entry 25 (Rushika, WA HB1512) relate to this task force's work; verify current (post-June-2025) task force status before treating it as still active."
+    "reviewer_note": "Gold-set entry 16 (Shalini Basu, Live recgnJxKfYQd0ktlP, WA HB1177 Cold Case Investigations Unit) and entry 25 (Rushika, WA HB1512) relate to this task force's work; verify current (post-June-2025) task force status before treating it as still active.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "16",
+      "25"
+    ],
+    "reviewed_pinpoints": [
+      "Laws of 2022, ch. 297, §943 (gold #16, #25)"
+    ]
   },
   {
     "id": "wa-mmiwp-cold-case-unit-2023",
     "name": "Washington MMIWP Cold Case Unit (2023)",
     "short_label": "WA MMIWP Cold Case Unit (2023)",
-    "aliases": ["MMIWP Cold Case Unit", "Cold Case Investigations Unit"],
+    "aliases": [
+      "MMIWP Cold Case Unit",
+      "Cold Case Investigations Unit"
+    ],
     "jurisdiction": "WA",
     "type": "bill",
     "cite": "WA Legislature, 2023 session (SB5477 and/or companion legislation)",
     "status": "enacted",
     "established": "Created a cold case unit within the Attorney General's Office to help federal, municipal, county, and tribal agencies investigate unsolved MMIWP cases, implementing the task force's first recommendation.",
     "requirements": [],
-    "parents": ["wa-mmiwp-task-force-2021"],
+    "parents": [
+      "wa-mmiwp-task-force-2021"
+    ],
     "source_url": "https://www.atg.wa.gov/news/news-releases/ag-ferguson-rep-lekanoff-legislation-creating-mmiwp-cold-case-unit-signed-law",
     "confirmed": false,
-    "reviewer_note": "Likely the same instrument as gold-set entry 16's WA HB1177 (Cold Case Investigations Unit) — confirm HB1177 is the enacted vehicle for this unit rather than SB5477, and merge/rename this entry accordingly once confirmed."
+    "reviewer_note": "Likely the same instrument as gold-set entry 16's WA HB1177 (Cold Case Investigations Unit) — confirm HB1177 is the enacted vehicle for this unit rather than SB5477, and merge/rename this entry accordingly once confirmed.",
+    "kind": "law_or_eo",
+    "gold_refs": [],
+    "reviewed_pinpoints": []
   },
   {
     "id": "az-study-committee-hb2570-2019",
     "name": "Arizona Study Committee on Missing and Murdered Indigenous Women and Girls (HB2570, 2019)",
     "short_label": "AZ Study Committee (HB2570)",
-    "aliases": ["HB2570", "HB 2570", "Study Committee on Missing and Murdered Indigenous Women and Girls"],
+    "aliases": [
+      "HB2570",
+      "HB 2570",
+      "Study Committee on Missing and Murdered Indigenous Women and Girls"
+    ],
     "jurisdiction": "AZ",
     "type": "bill",
     "cite": "AZ HB2570 (2019)",
@@ -496,22 +734,101 @@
     "parents": [],
     "source_url": "https://www.azleg.gov/legtext/54leg/1R/bills/HB2570P.htm",
     "confirmed": false,
-    "reviewer_note": "The plan's starting-set list calls this 'AZ study committee' without a bill number; HB2570 is the best match found. Verify against the Arizona Legislature's bill history before confirming."
+    "reviewer_note": "The plan's starting-set list calls this 'AZ study committee' without a bill number; HB2570 is the best match found. Verify against the Arizona Legislature's bill history before confirming.",
+    "kind": "law_or_eo",
+    "gold_refs": [
+      "18"
+    ],
+    "reviewed_pinpoints": []
   },
   {
     "id": "az-eo-2023-08-mmip-task-force",
     "name": "Arizona Executive Order 2023-08 - Task Force on Missing and Murdered Indigenous People",
     "short_label": "AZ EO 2023-08",
-    "aliases": ["Executive Order 2023-08", "EO 2023-08", "E.O. 2023-08", "EO8"],
+    "aliases": [
+      "Executive Order 2023-08",
+      "EO 2023-08",
+      "E.O. 2023-08",
+      "EO8"
+    ],
     "jurisdiction": "AZ",
     "type": "executive_order",
     "cite": "AZ Executive Order 2023-08 (signed Mar. 7, 2023)",
     "status": "enacted",
     "established": "Governor Katie Hobbs signed this order creating a 14-member Task Force on Missing and Murdered Indigenous People, building directly on the Dec. 2022 report of the HB2570 study committee. Held its first meeting May 2023.",
     "requirements": [],
-    "parents": ["az-study-committee-hb2570-2019"],
+    "parents": [
+      "az-study-committee-hb2570-2019"
+    ],
     "source_url": "https://ictnews.org/news/arizona-governor-establishes-missing-and-murdered-task-force/",
     "confirmed": false,
-    "reviewer_note": "GOLD_SET.md entry 18 (Trini Simms, Live recvuWc6bdp9boqEn) logs the bill number as 'EO8' for this task force — matches 'Executive Order 2023-08' abbreviated. Confirm 'EO8' in Airtable is this order and not a different numbering before relying on the match."
+    "reviewer_note": "GOLD_SET.md entry 18 (Trini Simms, Live recvuWc6bdp9boqEn) logs the bill number as 'EO8' for this task force — matches 'Executive Order 2023-08' abbreviated. Confirm 'EO8' in Airtable is this order and not a different numbering before relying on the match.",
+    "kind": "law_or_eo",
+    "gold_refs": [],
+    "reviewed_pinpoints": []
+  },
+  {
+    "id": "vawa-2005-sec-903",
+    "name": "Violence Against Women and Department of Justice Reauthorization Act of 2005, Title IX, Sec. 903 (annual tribal consultation)",
+    "short_label": "VAWA 2005 §903",
+    "aliases": [
+      "VAWA 2005",
+      "Pub. L. 109-162",
+      "annual tribal consultation"
+    ],
+    "jurisdiction": "National",
+    "type": "law",
+    "kind": "law_or_eo",
+    "cite": "Pub. L. 109-162, Title IX, §903 (2006)",
+    "status": "enacted",
+    "established": "Requires the Attorney General to conduct annual consultations with Indian tribal governments on the federal administration of tribal funds and programs under VAWA, including recommendations on enhancing safety for American Indian and Alaska Native women.",
+    "requirements": [
+      {
+        "summary": "DOJ must hold an annual consultation with tribal governments on VAWA programs.",
+        "quote": "",
+        "verify_quote": true,
+        "kind": "consultation",
+        "due": null
+      }
+    ],
+    "parents": [],
+    "source_url": "https://www.justice.gov/ovw/tribal-consultation",
+    "confirmed": false,
+    "gold_refs": [
+      "36"
+    ],
+    "reviewed_pinpoints": [
+      "Title IX, §903 (gold #36)"
+    ],
+    "reviewer_note": "Added from reviewed gold row #36 (law_or_EO_carried_out). Description drafted from the OVW consultation page; pull the §903 text before confirming a requirement quote."
+  },
+  {
+    "id": "doj-deputy-ag-directive-2022-07",
+    "name": "Deputy Attorney General directive on MMIP (July 2022) and federal law-enforcement strategy",
+    "short_label": "Deputy AG MMIP directive (July 2022)",
+    "aliases": [
+      "Deputy Attorney General directive",
+      "Deputy AG directive",
+      "Deputy Attorney General memorandum"
+    ],
+    "jurisdiction": "National",
+    "type": "initiative",
+    "kind": "administrative",
+    "cite": "DOJ Deputy Attorney General memorandum (July 2022)",
+    "status": "enacted",
+    "established": "Deputy Attorney General directive (July 2022) to U.S. Attorneys with Indian country jurisdiction on MMIP case response, issued alongside the federal law-enforcement strategy under EO 14053. Administrative direction, not a statute.",
+    "requirements": [],
+    "parents": [
+      "eo-14053-mmip"
+    ],
+    "source_url": "",
+    "confirmed": false,
+    "gold_refs": [
+      "1",
+      "27",
+      "36"
+    ],
+    "reviewed_pinpoints": [],
+    "reviewer_note": "Added because reviewed rows #1, #27, #30 and #36 name it as other lineage. No source URL in the labels; add one before confirming."
   }
 ]

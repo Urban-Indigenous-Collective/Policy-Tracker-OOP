@@ -12,6 +12,7 @@ with no verb requirement, and ``resolve_parents`` follows ``parents`` chains (la
 from __future__ import annotations
 
 import json
+import os
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -67,6 +68,9 @@ class Instrument:
     parents: tuple[str, ...]
     source_url: str
     confirmed: bool
+    # §1b: law_or_eo | administrative | plan | memorial | amended_statute |
+    # companion | cited. Only law_or_eo carries checkable requirements (S2).
+    kind: str = "cited"
 
 
 def _compile_alias_pattern(alias: str) -> re.Pattern[str] | None:
@@ -88,7 +92,10 @@ class InstrumentRegistry:
     """Loads ``data/instruments.json`` and resolves mentions/parent chains."""
 
     def __init__(self, path: Path | str | None = None):
-        self.path = Path(path) if path else DEFAULT_REGISTRY_PATH
+        # Docker mounts the discovery_data volume over /app/data, which hides the
+        # tracked data/instruments.json; INSTRUMENTS_REGISTRY_PATH points elsewhere.
+        override = os.getenv("INSTRUMENTS_REGISTRY_PATH", "").strip()
+        self.path = Path(path) if path else Path(override) if override else DEFAULT_REGISTRY_PATH
         self._instruments: dict[str, Instrument] = {}
         # (instrument_id, compiled alias pattern), in file order, for stable matching.
         self._patterns: list[tuple[str, re.Pattern[str]]] = []
@@ -130,6 +137,7 @@ class InstrumentRegistry:
                 parents=tuple(str(p) for p in (entry.get("parents") or []) if str(p).strip()),
                 source_url=str(entry.get("source_url") or ""),
                 confirmed=bool(entry.get("confirmed", False)),
+                kind=str(entry.get("kind") or "cited"),
             )
             self._instruments[inst.id] = inst
             seen_aliases: set[str] = set()

@@ -41,6 +41,19 @@ class FoundIn(str, Enum):
     RELATED = "related"
 
 
+class InstrumentKind(str, Enum):
+    """§1b: only ``law_or_eo`` is a legal mandate whose requirements can be checked
+    (S2). Everything else is lineage context, never a compliance target."""
+
+    LAW_OR_EO = "law_or_eo"
+    ADMINISTRATIVE = "administrative"
+    PLAN = "plan"
+    MEMORIAL = "memorial"
+    AMENDED_STATUTE = "amended_statute"
+    COMPANION = "companion"
+    CITED = "cited"
+
+
 class AuthorizingInstrument(BaseModel):
     """S1: a named parent law/EO/task force this document cites, funds, implements,
     amends, or urges — never invented (see the ``name_or_cite_must_appear`` validator
@@ -51,6 +64,18 @@ class AuthorizingInstrument(BaseModel):
     cite: str = ""
     relationship: InstrumentRelationship = InstrumentRelationship.REFERENCES
     found_in: FoundIn = FoundIn.PRIMARY
+    kind: InstrumentKind = InstrumentKind.CITED
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def normalize_kind(cls, value):
+        text = str(value or "").strip().lower().replace(" ", "_").replace("-", "_")
+        if text in ("law", "eo", "statute", "executive_order", "law_or_executive_order"):
+            text = "law_or_eo"
+        try:
+            return InstrumentKind(text)
+        except ValueError:
+            return InstrumentKind.CITED
 
     @field_validator("relationship", mode="before")
     @classmethod
@@ -136,6 +161,18 @@ class BillAnalysis(BaseModel):
     def normalize_authorizing_instruments(cls, value):
         if value is None:
             return []
+        if isinstance(value, dict):
+            # §1b split shape from the LLM: {"law_or_eo": [...], "other": [...]}
+            merged = []
+            for key, items in value.items():
+                for item in items if isinstance(items, list) else []:
+                    if isinstance(item, str):
+                        item = {"name": item}
+                    if isinstance(item, dict):
+                        item = dict(item)
+                        item.setdefault("kind", "law_or_eo" if key == "law_or_eo" else "cited")
+                        merged.append(item)
+            value = merged
         if not isinstance(value, list):
             return []
         out = []

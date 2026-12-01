@@ -1,0 +1,662 @@
+"""Overnight evaluation: staging reanalysis, dual-model scoring, gold scoring, release gates.
+
+docs/ANALYSIS_EVAL_PLAN.md Phases 1-5. Nothing here writes to Airtable: records are read
+once into a snapshot, every model output goes to ``data/eval/`` JSONL, and the release
+decision is a report a person approves.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterable
+
+EVAL_FIELDS: dict[str, str] = {
+    "gender_inclusive": "Gender Inclusive Language?",
+    "mechanisms": "Mechanisms for Evaluation?",
+    "prevention_efforts": "Prevention Efforts?",
+    "centering_indigenous_voices": "Centering of Indigenous Voices?",
+    "survivor_relative_input": "Level of Survivor / Relative Input?",
+}
+
+RELEASE_TYPES = ("bill", "resolution")
+
+# Rushika Dias's gold bills (GOLD_SET.md #19-25, both #24 rows): her sheet values were
+# applied by hand; they are scored as gold but never reanalyzed into release.
+RUSHIKA_RECORD_IDS = frozenset(
+    {
+        "recWNKqOaK5MoqryU",
+        "recTDOxInqg1GGhE5",
+        "recc3gSeLmftXaC5d",
+        "recUl7vHfzUQxgwXW",
+        "rec68srPgbmQX3Ruj",
+        "recioL037qKfpufOG",
+        "recAt9YNGiWt8rJpg",
+        "recNoGDVBhmokOpeH",
+    }
+)
+NO_URL_RECORD_IDS = frozenset({"recK2wKEFWgQFfVNW"})
+
+RELEVANCE_MIN = 0.6  # discovery's DISCOVERY_RELEVANCE_MIN_CONFIDENCE default
+ACCURACY_BAR = 0.95
+
+
+# --- small normalizers ---------------------------------------------------------
+
+
+def normalize_answer(value: Any) -> str | None:
+    text = str(value or "").strip().rstrip(".").lower()
+    if text == "yes":
+        return "Yes"
+    if text == "no":
+        return "No"
+    if text == "somewhat":
+        return "Somewhat"
+    return None  # "TBD or TCRP Specific", blank, junk: not scorable
+
+
+def answer_error_weight(model: str | None, human: str | None) -> int:
+    """Plan Phase 1: a Yes<->No miss counts double a miss involving Somewhat."""
+    if model is None or human is None or model == human:
+        return 0
+    if {model, human} == {"Yes", "No"}:
+        return 2
+    return 1
+
+
+_TOKEN = re.compile(r"[a-z0-9]+")
+_LINEAGE_STOP = {
+    "the", "of", "and", "a", "an", "for", "on", "in", "to", "act", "law", "bill",
+    "section", "sec", "earlier", "later", "companion", "enacted", "regular", "session",
+}
+
+
+def _tokens(text: str) -> set[str]:
+    return {t for t in _TOKEN.findall((text or "").lower()) if t not in _LINEAGE_STOP}
+
+
+def instrument_keys(text: str) -> set[str]:
+    """Registry ids named in ``text``; unmatched text falls back to a token key."""
+    from instruments import get_instrument_registry
+
+    blob = (text or "").strip()
+    if not blob or blob.lower() in ("none", "n/a", "unresolved"):
+        return set()
+    ids = {inst.id for inst in get_instrument_registry().find_mentions(blob)}
+    if ids:
+        return ids
+    toks = sorted(_tokens(blob))
+    return {"txt:" + " ".join(toks)} if toks else set()
+
+
+def law_or_eo_set(items: Iterable[Any]) -> frozenset[str]:
+    keys: set[str] = set()
+    for item in items or []:
+        if isinstance(item, dict):
+            text = f"{item.get('name') or ''} {item.get('cite') or ''}"
+        else:
+            text = str(item)
+        keys |= instrument_keys(text)
+    return frozenset(keys)
+
+
+def split_lineage(text: str) -> list[str]:
+    parts = re.split(r"[;,]\s*(?![^()]*\))", text or "")
+    return [p.strip() for p in parts if p.strip() and p.strip().lower() not in ("none", "n/a")]
+
+
+def lineage_recall(gold_items: list[str], model_items: list[str]) -> float | None:
+    """Share of reviewed 'other lineage' items the model surfaced (registry id or ≥50% tokens)."""
+    if not gold_items:
+        return None
+    model_keys = [instrument_keys(m) for m in model_items]
+    model_toks = [_tokens(m) for m in model_items]
+    hit = 0
+    for item in gold_items:
+        keys = instrument_keys(item)
+        toks = _tokens(item)
+        if any(keys & mk for mk in model_keys if not any(k.startswith("txt:") for k in keys)):
+            hit += 1
+            continue
+        if toks and any(len(toks & mt) / len(toks) >= 0.5 for mt in model_toks if mt):
+            hit += 1
+    return hit / len(gold_items)
+
+
+def category_f1(model: Iterable[str], human: Iterable[str]) -> float | None:
+    m = {str(c).strip().lower() for c in model or [] if str(c).strip()}
+    h = {str(c).strip().lower() for c in human or [] if str(c).strip()}
+    if not m and not h:
+        return 1.0
+    if not m or not h:
+        return 0.0
+    tp = len(m & h)
+    if tp == 0:
+        return 0.0
+    precision, recall = tp / len(m), tp / len(h)
+    return 2 * precision * recall / (precision + recall)
+
+
+# --- gold labels and scope -----------------------------------------------------
+
+
+def load_gold_labels(path: Path | str) -> list[dict[str, Any]]:
+    """Reviewed lineage labels (UTF-8 with BOM). HOLD and relevance-only rows aren't scorable."""
+    rows = list(csv.DictReader(open(path, encoding="utf-8-sig")))
+    out = []
+    for row in rows:
+        record_id = (row.get("airtable_record") or "").strip()
+        carries = (row.get("carries_out_law_or_EO") or "").strip().upper()
+        split = (row.get("split") or "").strip().lower()
+        out.append(
+            {
+                "gold_no": row.get("gold_no", "").strip(),
+                "record_id": record_id if record_id.startswith("rec") else "",
+                "table": (row.get("table") or "").strip(),
+                "document_type": (row.get("document_type") or "").strip().lower(),
+                "carries": carries,
+                "law_or_eo": (row.get("law_or_EO_carried_out") or "").strip(),
+                "other_lineage": split_lineage(row.get("other_lineage_instruments") or ""),
+                "split": split,
+                "scorable": carries in ("Y", "N")
+                and split in ("dev", "test")
+                and record_id.startswith("rec"),
+            }
+        )
+    return out
+
+
+def load_family_types(path: Path | str) -> dict[str, str]:
+    try:
+        rows = csv.DictReader(open(path, encoding="utf-8-sig"))
+        return {r["record_id"]: (r.get("document_type") or "").strip().lower() for r in rows}
+    except FileNotFoundError:
+        return {}
+
+
+_RESOLUTION_HINT = re.compile(
+    r"\b(resolution|memorial|concurrent|joint resolution)\b|\b[HS]C?J?[RM]\d", re.I
+)
+
+
+def guess_doc_type(fields: dict[str, Any]) -> str:
+    url = str(record_url(fields)).lower()
+    title = f"{fields.get('Name') or ''} {fields.get('Bill Number') or ''}"
+    if "legiscan.com" in url:
+        return "resolution" if _RESOLUTION_HINT.search(title) else "bill"
+    return "other"
+
+
+def record_url(fields: dict[str, Any]) -> str:
+    for name in ("Bill Overview (Link)", "Bill Overview", "Bill Text"):
+        value = fields.get(name)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def human_answers(fields: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {key: normalize_answer(fields.get(col)) for key, col in EVAL_FIELDS.items()}
+    cats = fields.get("Categories") or []
+    out["categories"] = cats if isinstance(cats, list) else [c.strip() for c in str(cats).split(",")]
+    return out
+
+
+def select_work_items(
+    pending: list[dict[str, Any]],
+    live: list[dict[str, Any]],
+    gold: list[dict[str, Any]],
+    family_types: dict[str, str],
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Gold rows (scored, never released) + Pending Review bills/resolutions (release pool)."""
+    by_id = {r["id"]: ("Pending", r) for r in pending}
+    by_id.update({r["id"]: ("Live", r) for r in live})
+    items: list[dict[str, Any]] = []
+    counts = {"gold": 0, "gold_unscorable": 0, "backlog": 0, "excluded": 0, "out_of_scope_type": 0}
+    gold_ids = set()
+    for g in gold:
+        if not g["record_id"] or g["record_id"] not in by_id:
+            counts["gold_unscorable"] += 1
+            continue
+        if g["record_id"] in gold_ids:
+            continue
+        gold_ids.add(g["record_id"])
+        table, rec = by_id[g["record_id"]]
+        fields = rec.get("fields") or {}
+        items.append(
+            {
+                "record_id": rec["id"],
+                "table": table,
+                "role": "gold",
+                "gold_no": g["gold_no"],
+                "split": g["split"] if g["scorable"] else "excluded",
+                "doc_type": g["document_type"],
+                "url": record_url(fields),
+                "state": fields.get("State") or "",
+                "title": fields.get("Name") or "",
+                "human": human_answers(fields),
+                "gold_law_or_eo": g["law_or_eo"],
+                "gold_other_lineage": g["other_lineage"],
+                "relevance_confidence": fields.get("Relevance Confidence"),
+            }
+        )
+        counts["gold"] += 1
+    for rec in pending:
+        fields = rec.get("fields") or {}
+        if fields.get("Review Status") != "Pending Review" or rec["id"] in gold_ids:
+            continue
+        if rec["id"] in RUSHIKA_RECORD_IDS or rec["id"] in NO_URL_RECORD_IDS:
+            counts["excluded"] += 1
+            continue
+        doc_type = family_types.get(rec["id"]) or guess_doc_type(fields)
+        if doc_type not in RELEASE_TYPES:
+            counts["out_of_scope_type"] += 1
+            continue
+        items.append(
+            {
+                "record_id": rec["id"],
+                "table": "Pending",
+                "role": "backlog",
+                "gold_no": "",
+                "split": "",
+                "doc_type": doc_type,
+                "url": record_url(fields),
+                "state": fields.get("State") or "",
+                "title": fields.get("Name") or "",
+                "human": {},
+                "relevance_confidence": fields.get("Relevance Confidence"),
+            }
+        )
+        counts["backlog"] += 1
+    return items, counts
+
+
+# --- JSONL helpers -------------------------------------------------------------
+
+
+def read_jsonl(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            out.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return out
+
+
+def append_jsonl(path: Path, row: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+
+
+def latest_by_record(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        out[row["record_id"]] = row
+    return out
+
+
+# --- scoring prompts (independent re-derivation + strict claim check) ------------
+
+REDERIVE_SYSTEM = (
+    "You are an independent reviewer for Urban Indigenous Collective's MMIP policy tracker. "
+    "Read the primary document yourself and answer from it alone. Related context (parent "
+    "laws, programs) may only be used to identify which law or executive order the document "
+    "carries out — never to answer the five questions. Return only valid JSON. "
+    "Rubric: gender_inclusive is Yes for MMIWR / 'Women and Relatives' framing or explicit "
+    "LGBTQ/Two-Spirit inclusion, No for women/girls-only framing, Somewhat if partly "
+    "broadened. mechanisms is Yes only if the document itself sets reporting, oversight, "
+    "audit or evaluation. prevention_efforts is Yes only if the document itself sets "
+    "training, education, outreach or intervention. centering_indigenous_voices and "
+    "survivor_relative_input are Yes / No / Somewhat by what the document requires. "
+    "For every answer give evidence: a verbatim span copied from the primary document "
+    "(empty string when the answer is No because nothing applies). "
+    "law_or_eo_carried_out lists ONLY statutes or executive orders this document carries "
+    "out (implements, funds, reports implementation of); a bill creating its own program "
+    "carries out nothing. other_lineage lists everything else it names: initiatives, "
+    "plans, memorials, statutes it amends, companion or earlier bills. Copy names from "
+    "the text; never invent."
+)
+
+REDERIVE_SCHEMA = {
+    "gender_inclusive": {"answer": "Yes | No | Somewhat", "evidence": "verbatim span or ''"},
+    "mechanisms": {"answer": "Yes | No", "evidence": "verbatim span or ''"},
+    "prevention_efforts": {"answer": "Yes | No", "evidence": "verbatim span or ''"},
+    "centering_indigenous_voices": {"answer": "Yes | No | Somewhat", "evidence": "verbatim span or ''"},
+    "survivor_relative_input": {"answer": "Yes | No | Somewhat", "evidence": "verbatim span or ''"},
+    "categories": ["Taskforce | Day of Recognition | US Law Enforcement | Tribal Law Enforcement | Data Collection | MMIP Relatives"],
+    "document_type": "bill | resolution | executive_order | proclamation | press_release | resource_page | plan | report | other",
+    "law_or_eo_carried_out": [{"name": "string", "cite": "string", "evidence": "verbatim span"}],
+    "other_lineage": ["string"],
+}
+
+CLAIMCHECK_SYSTEM = (
+    "You fact-check a draft analysis against its source. Split the draft summary, pros "
+    "and cons into atomic factual claims (skip pure opinions such as 'this is a strong "
+    "step'). For each claim decide: supported (stated in the primary document or the "
+    "related context), unsupported (not found there), or contradicted (the source says "
+    "otherwise). Give a verbatim evidence span from the source for supported or "
+    "contradicted claims. Be strict: a plausible claim the source does not state is "
+    "unsupported. Return only valid JSON."
+)
+
+CLAIMCHECK_SCHEMA = {
+    "claims": [
+        {
+            "where": "summary | pro | con",
+            "claim": "string",
+            "verdict": "supported | unsupported | contradicted",
+            "evidence": "verbatim span or ''",
+        }
+    ]
+}
+
+
+def _clip(text: str, limit: int) -> tuple[str, bool]:
+    text = text or ""
+    if len(text) <= limit:
+        return text, False
+    return text[:limit] + "\n[... truncated for context window ...]", True
+
+
+def build_rederive_user(primary: str, related: str, *, primary_limit: int, related_limit: int = 8000):
+    p, p_cut = _clip(primary, primary_limit)
+    r, _ = _clip(related, related_limit)
+    user = f"Primary document:\n{p}\n"
+    if r.strip():
+        user += f"\nRelated context (for identifying the law carried out only):\n{r}\n"
+    return user, p_cut
+
+
+def build_claimcheck_user(staged: dict[str, Any], primary: str, related: str, *, primary_limit: int):
+    p, p_cut = _clip(primary, primary_limit)
+    r, _ = _clip(related, 8000)
+    compiled = staged.get("compiled") or {}
+    draft = (
+        f"Summary:\n{compiled.get('chat_summary') or ''}\n\n"
+        f"Pros:\n{compiled.get('uic_pros') or ''}\n\nCons:\n{compiled.get('uic_cons') or ''}"
+    )
+    user = f"Primary document:\n{p}\n"
+    if r.strip():
+        user += f"\nRelated context:\n{r}\n"
+    user += f"\nDraft analysis to check:\n{draft}\n"
+    return user, p_cut
+
+
+def parse_rederive(raw: dict[str, Any], source: str) -> dict[str, Any]:
+    from analysis_validator import quote_in_source
+
+    out: dict[str, Any] = {}
+    for key in EVAL_FIELDS:
+        cell = raw.get(key) if isinstance(raw, dict) else None
+        if isinstance(cell, dict):
+            answer, evidence = cell.get("answer"), str(cell.get("evidence") or "")
+        else:
+            answer, evidence = cell, ""
+        out[key] = {
+            "answer": normalize_answer(answer),
+            "evidence": evidence,
+            "evidence_anchored": bool(evidence) and quote_in_source(evidence, source),
+        }
+    cats = raw.get("categories") if isinstance(raw, dict) else []
+    out["categories"] = [str(c).strip() for c in cats or [] if str(c).strip()] if isinstance(cats, list) else []
+    out["document_type"] = str((raw or {}).get("document_type") or "other").strip().lower()
+    laws = (raw or {}).get("law_or_eo_carried_out") or []
+    out["law_or_eo_carried_out"] = [l for l in laws if isinstance(l, (dict, str))]
+    other = (raw or {}).get("other_lineage") or []
+    out["other_lineage"] = [str(o) for o in other if str(o).strip()] if isinstance(other, list) else []
+    return out
+
+
+def parse_claimcheck(raw: dict[str, Any], source: str) -> dict[str, Any]:
+    from analysis_validator import quote_in_source
+
+    claims = []
+    for c in (raw or {}).get("claims") or []:
+        if not isinstance(c, dict):
+            continue
+        verdict = str(c.get("verdict") or "").strip().lower()
+        if verdict not in ("supported", "unsupported", "contradicted"):
+            verdict = "unsupported"
+        evidence = str(c.get("evidence") or "")
+        anchored = bool(evidence) and quote_in_source(evidence, source)
+        # A "supported" verdict whose evidence is not actually in the source is not support.
+        if verdict == "supported" and not anchored:
+            verdict = "unsupported"
+        claims.append(
+            {
+                "where": str(c.get("where") or ""),
+                "claim": str(c.get("claim") or ""),
+                "verdict": verdict,
+                "evidence": evidence,
+                "evidence_anchored": anchored,
+            }
+        )
+    supported = sum(1 for c in claims if c["verdict"] == "supported")
+    return {
+        "claims": claims,
+        "n_claims": len(claims),
+        "n_unsupported": sum(1 for c in claims if c["verdict"] != "supported"),
+        "precision": (supported / len(claims)) if claims else 0.0,
+    }
+
+
+# --- comparing draft / Qwen / Gemma --------------------------------------------
+
+
+def draft_view(staged: dict[str, Any]) -> dict[str, Any]:
+    c = staged.get("compiled") or {}
+    instruments = c.get("authorizing_instruments") or []
+    return {
+        **{k: normalize_answer(c.get(f"{k}_eval")) for k in EVAL_FIELDS},
+        "categories": [x.strip() for x in str(c.get("categories_eval") or "").split(",") if x.strip()],
+        "document_type": str(c.get("document_type") or "other"),
+        "law_or_eo": law_or_eo_set(i for i in instruments if i.get("kind") == "law_or_eo"),
+        "other_lineage": [i.get("name", "") for i in instruments if i.get("kind") != "law_or_eo"],
+    }
+
+
+def rederive_view(score: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not score or score.get("status") != "ok":
+        return None
+    r = score["rederive"]
+    return {
+        **{k: r[k]["answer"] for k in EVAL_FIELDS},
+        "categories": r.get("categories") or [],
+        "document_type": r.get("document_type") or "other",
+        "law_or_eo": law_or_eo_set(r.get("law_or_eo_carried_out") or []),
+        "other_lineage": r.get("other_lineage") or [],
+    }
+
+
+AGREEMENT_FIELDS = (*EVAL_FIELDS, "document_type", "law_or_eo")
+
+
+def discrepancies(
+    staged: dict[str, Any], qwen: dict[str, Any] | None, gemma: dict[str, Any] | None
+) -> list[dict[str, Any]]:
+    """Every field where the Qwen re-derivation and Gemma disagree, with each side's evidence."""
+    q, g = rederive_view(qwen), rederive_view(gemma)
+    if q is None or g is None:
+        return []
+    out = []
+    for field in AGREEMENT_FIELDS:
+        qa, ga = q[field], g[field]
+        if qa == ga:
+            continue
+        row = {"field": field, "qwen": _jsonable(qa), "gemma": _jsonable(ga), "draft": _jsonable(draft_view(staged)[field])}
+        if field in EVAL_FIELDS:
+            row["qwen_evidence"] = qwen["rederive"][field]["evidence"]
+            row["gemma_evidence"] = gemma["rederive"][field]["evidence"]
+        elif field == "law_or_eo":
+            row["qwen_evidence"] = [l.get("evidence", "") if isinstance(l, dict) else "" for l in qwen["rederive"]["law_or_eo_carried_out"]]
+            row["gemma_evidence"] = [l.get("evidence", "") if isinstance(l, dict) else "" for l in gemma["rederive"]["law_or_eo_carried_out"]]
+        out.append(row)
+    return out
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, (set, frozenset)):
+        return sorted(value)
+    return value
+
+
+# --- confidence and release gates ------------------------------------------------
+
+
+@dataclass
+class Confidence:
+    score: float
+    agreement: float
+    claim_precision: float
+    n_unsupported: int
+    warning_penalty: float
+    disagreeing_fields: list[str]
+
+
+def record_confidence(
+    staged: dict[str, Any], qwen: dict[str, Any] | None, gemma: dict[str, Any] | None
+) -> Confidence:
+    views = [draft_view(staged)] + [v for v in (rederive_view(qwen), rederive_view(gemma)) if v]
+    disagreeing = [f for f in AGREEMENT_FIELDS if len({_freeze(v[f]) for v in views}) > 1]
+    agreement = 1 - len(disagreeing) / len(AGREEMENT_FIELDS)
+    checks = [s["claimcheck"] for s in (qwen, gemma) if s and s.get("status") == "ok"]
+    precision = min((c["precision"] for c in checks), default=0.0)
+    unsupported = max((c["n_unsupported"] for c in checks), default=0)
+    warnings = [w for w in str((staged.get("compiled") or {}).get("validation_warnings") or "").split("; ") if w]
+    penalty = min(0.2, 0.05 * len(warnings))
+    score = round(0.6 * agreement + 0.4 * precision - penalty, 4)
+    return Confidence(score, round(agreement, 4), round(precision, 4), unsupported, penalty, disagreeing)
+
+
+def _freeze(value: Any) -> Any:
+    if isinstance(value, list):
+        return tuple(sorted(str(v).lower() for v in value))
+    return value
+
+
+def eval_match_counts(staged: dict[str, Any], human: dict[str, Any]) -> tuple[int, int]:
+    """(matches, scorable) for the draft's five Yes/No answers vs the human answers."""
+    draft = draft_view(staged)
+    matches = total = 0
+    for key in EVAL_FIELDS:
+        h = human.get(key)
+        if h is None:
+            continue
+        total += 1
+        matches += int(draft[key] == h)
+    return matches, total
+
+
+def hard_gate_reasons(
+    item: dict[str, Any],
+    staged: dict[str, Any] | None,
+    qwen: dict[str, Any] | None,
+    gemma: dict[str, Any] | None,
+    *,
+    human_edited: bool | None,
+) -> list[str]:
+    """Phase 4 never-release rules. Any reason here holds the record for a person."""
+    reasons: list[str] = []
+    if item["record_id"] in RUSHIKA_RECORD_IDS | NO_URL_RECORD_IDS or item["role"] != "backlog":
+        reasons.append("not in release pool (gold or excluded record)")
+    if not staged or staged.get("status") != "ok":
+        reasons.append(f"reanalysis failed: {(staged or {}).get('status', 'missing')}")
+        return reasons
+    compiled = staged.get("compiled") or {}
+    warnings = str(compiled.get("validation_warnings") or "")
+    if "quote not found" in warnings or "could not be anchored" in warnings:
+        reasons.append("unanchored quote")
+    if "narrative_conflict" in warnings:
+        reasons.append("narrative conflict between pros/cons and evals")
+    if any(f.get("status") == "not_identified" for f in compiled.get("parent_requirement_findings") or []):
+        reasons.append("parent-law requirement not identified")
+    if gemma is None or gemma.get("status") != "ok":
+        reasons.append("no Gemma second-model check")
+    if qwen is None or qwen.get("status") != "ok":
+        reasons.append("no Qwen independent check")
+    conf = record_confidence(staged, qwen, gemma)
+    if conf.disagreeing_fields:
+        reasons.append("model disagreement: " + ", ".join(conf.disagreeing_fields))
+    if conf.n_unsupported:
+        reasons.append(f"{conf.n_unsupported} unsupported/contradicted claim(s)")
+    views = [v for v in (rederive_view(qwen), rederive_view(gemma)) if v]
+    if any(v["document_type"] not in RELEASE_TYPES for v in views) or draft_view(staged)["document_type"] not in RELEASE_TYPES:
+        reasons.append("document type not bill/resolution")
+    rc = item.get("relevance_confidence")
+    if rc is None or rc == "":
+        reasons.append("relevance confidence missing")
+    elif float(rc) < RELEVANCE_MIN:
+        reasons.append(f"relevance confidence {float(rc):.2f} < {RELEVANCE_MIN}")
+    if human_edited:
+        reasons.append("human edit detected since automated draft")
+    return reasons
+
+
+def choose_threshold(records: list[dict[str, Any]]) -> float | None:
+    """Lowest score t where every record scoring >= t meets the bar together:
+    draft Yes/No answers match the human ≥95% and zero unsupported claims."""
+    best = None
+    for t in sorted({r["score"] for r in records}):
+        above = [r for r in records if r["score"] >= t]
+        if meets_bar(above):
+            best = t if best is None else min(best, t)
+    return best
+
+
+def meets_bar(records: list[dict[str, Any]]) -> bool:
+    if not records:
+        return False
+    matches = sum(r["eval_matches"] for r in records)
+    total = sum(r["eval_total"] for r in records)
+    if total == 0:
+        return False
+    return matches / total >= ACCURACY_BAR and sum(r["n_unsupported"] for r in records) == 0
+
+
+# --- suggestions from gold disagreements ------------------------------------------
+
+
+def suggest_fixes(gold_rows: list[dict[str, Any]]) -> list[str]:
+    """Turn recurring model-vs-human misses on gold into concrete prompt/rule suggestions."""
+    tallies: dict[tuple[str, str, str, str], int] = {}
+    for row in gold_rows:
+        human = row["human"]
+        for model in ("draft", "qwen", "gemma"):
+            view = row.get(model)
+            if not view:
+                continue
+            for key in EVAL_FIELDS:
+                h, m = human.get(key), view.get(key)
+                if h is None or m is None or h == m:
+                    continue
+                tallies[(model, key, m, h)] = tallies.get((model, key, m, h), 0) + 1
+    out = []
+    for (model, key, said, human), n in sorted(tallies.items(), key=lambda kv: -kv[1]):
+        if n < 2:
+            continue
+        label = {"draft": "Qwen draft", "qwen": "Qwen re-check", "gemma": "Gemma"}[model]
+        out.append(
+            f"{label} answered {key} = {said} where reviewers said {human} on {n} gold records: "
+            + _FIX_HINT.get((key, said, human), "add a rubric example for this case to the prompt.")
+        )
+    return out
+
+
+_FIX_HINT = {
+    ("gender_inclusive", "Yes", "No"): "tighten the rubric — 'Indigenous people' alone is not gender-inclusive language; require MMIWR/Relatives or explicit LGBTQ/Two-Spirit wording.",
+    ("gender_inclusive", "No", "Yes"): "add 'Relatives'/'persons' framing examples that reviewers count as inclusive.",
+    ("mechanisms", "Yes", "No"): "require a reporting/oversight duty the document itself imposes; a parent law's duty does not count.",
+    ("mechanisms", "No", "Yes"): "list reporting-to-legislature and data-collection duties as mechanisms explicitly.",
+    ("prevention_efforts", "Yes", "No"): "awareness days and statements are not prevention programs unless they fund or require one.",
+    ("prevention_efforts", "No", "Yes"): "count training and education mandates as prevention.",
+}

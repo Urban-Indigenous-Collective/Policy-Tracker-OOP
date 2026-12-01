@@ -434,6 +434,43 @@ class SlackNotifier:
         )
         return self._post({"text": text})
 
+    def notify_release_report(self, summary: dict[str, Any]) -> bool:
+        """Overnight eval: post the release report headline so it doesn't have to be found."""
+        lines = [
+            f"*MMIP release report {summary.get('run_date', '')}* (code `{summary.get('sha', '')}`)",
+            f"{summary.get('release', 0)} release candidates, {summary.get('held', 0)} held. "
+            "Nothing published until you approve the batch.",
+        ]
+        acc = summary.get("test_accuracy") or {}
+        if acc:
+            lines.append(
+                "Gold test accuracy (draft vs reviewers): "
+                + ", ".join(f"{t} {v * 100:.0f}%" if v is not None else f"{t} n/a" for t, v in sorted(acc.items()))
+            )
+        for doc_type, t in (summary.get("thresholds") or {}).items():
+            if t.get("release_enabled"):
+                lines.append(f"• {doc_type}: threshold {t['threshold']:.2f}")
+            else:
+                lines.append(f"• {doc_type}: not releasing ({t.get('why') or 'no validated threshold'})")
+        reasons = summary.get("top_hold_reasons") or []
+        if reasons:
+            lines.append("Top hold reasons: " + "; ".join(f"{r} ({n})" for r, n in reasons))
+        lines.append(f"Model disagreements logged: {summary.get('disagreements', 0)}")
+        candidates = summary.get("candidates") or []
+        if candidates:
+            lines.append("*Release candidates:*")
+            for c in candidates[:40]:
+                lines.append(f"• {c['score']:.2f} {c['state']} — {c['title'][:110]}")
+            if len(candidates) > 40:
+                lines.append(f"…and {len(candidates) - 40} more in the CSV")
+        lines.append(f"Report: `{summary.get('report_md', '')}`")
+        lines.append(f"CSV: `{summary.get('report_csv', '')}`")
+        blocks = [
+            {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(chunk)}}
+            for chunk in self._chunk_lines(lines)
+        ]
+        return self._post({"text": lines[1], "blocks": blocks})
+
     def notify_approval(self, title: str, state: str, direction: str) -> bool:
         state_full = self._state_full(state)
         if direction == "to_live":

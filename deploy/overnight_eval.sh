@@ -1,0 +1,136 @@
+#!/bin/bash
+# Overnight eval (docs/ANALYSIS_EVAL_PLAN.md Phases 1-5). Run on the WSL host as root:
+#   nohup bash deploy/overnight_eval.sh <git-sha> <YYYY-MM-DD> &
+#
+# Runs scripts/overnight_eval.py from an exported copy of <git-sha> in throwaway
+# containers built from the prod image. Never writes to Airtable. Order:
+#   snapshot -> draft 10 + Qwen score 10 (timing) -> rest of Qwen work
+#   -> wait for the 2 AM nightly to finish -> stop Qwen, Gemma via Ollama, score
+#   -> Gemma out, Qwen back (always, via trap) -> report + Slack.
+set -uo pipefail
+
+SHA="${1:?git sha}"
+RUN_DATE="${2:?run date YYYY-MM-DD}"
+BASE=/opt/policy-tracker-eval
+SRC="$BASE/src-$SHA"
+OUT="$BASE/data_eval"
+LOG="$BASE/logs/run-$RUN_DATE.log"
+IMAGE="${EVAL_IMAGE:-policy-tracker-web:latest}"
+QWEN_UNIT=qwen36-llama-server.service
+GEMMA_MODEL="${GEMMA_MODEL:-gemma3-eval}"
+GEMMA_PRIMARY_LIMIT="${GEMMA_PRIMARY_LIMIT:-90000}"
+NIGHTLY_DEADLINE="${NIGHTLY_DEADLINE:-08:00}"
+SWAPPED=0
+
+mkdir -p "$OUT" "$BASE/logs"
+exec >>"$LOG" 2>&1
+
+log() { echo "$(date '+%F %T') $*"; }
+
+slack() {
+  local url
+  url="$(grep -E '^SLACK_WEBHOOK_URL=' /opt/policy-tracker/.env | tail -1 | cut -d= -f2-)"
+  [ -n "$url" ] || return 0
+  python3 -c 'import json,sys; print(json.dumps({"text": sys.argv[1]}))' "$1" \
+    | curl -s -m 15 -X POST -H 'Content-Type: application/json' --data @- "$url" >/dev/null || true
+}
+
+stage() {
+  docker run --rm --name "pt-eval-$1-$$" \
+    --env-file /opt/policy-tracker/.env \
+    --add-host host.docker.internal:host-gateway \
+    -e GIT_COMMIT_SHA="$SHA" \
+    -e INSTRUMENTS_REGISTRY_PATH=/app/registry/instruments.json \
+    -e EVAL_HOST_OUT="$OUT" \
+    -e LLM_CACHE_DIR=/app/data/eval/llm_cache \
+    -e LLM_MAX_CONTEXT_TOKENS="${LLM_MAX_CONTEXT_TOKENS:-131072}" \
+    -v "$SRC":/app \
+    -v policy-tracker_discovery_data:/app/data \
+    -v "$OUT":/app/data/eval \
+    -v "$SRC/data/instruments.json":/app/registry/instruments.json:ro \
+    "$IMAGE" python scripts/overnight_eval.py "$@" --run-date "$RUN_DATE" --out /app/data/eval
+}
+
+qwen_healthy() { curl -sf -m 5 http://127.0.0.1:8080/health | grep -q ok; }
+
+swap_back() {
+  log "swap back: unloading Gemma, starting Qwen"
+  ollama stop "$GEMMA_MODEL" >/dev/null 2>&1 || true
+  sleep 5
+  systemctl start "$QWEN_UNIT"
+  for _ in $(seq 1 60); do
+    if qwen_healthy; then
+      SWAPPED=0
+      log "Qwen healthy again"
+      return 0
+    fi
+    sleep 5
+  done
+  log "ERROR: Qwen did not come back"
+  slack ":rotating_light: Overnight eval: Qwen llama-server did not come back after the Gemma pass. Run: systemctl start $QWEN_UNIT"
+  return 1
+}
+
+on_exit() {
+  local code=$?
+  if [ "$SWAPPED" = 1 ]; then swap_back; fi
+  if [ "$code" != 0 ]; then
+    slack ":warning: Overnight eval $RUN_DATE stopped early (exit $code). Log: $LOG"
+  fi
+}
+trap on_exit EXIT
+
+wait_for_nightly() {
+  # The 2 AM ET nightly uses the same llama-server; never take Qwen away mid-run.
+  local start since deadline
+  start=$(date -d "$RUN_DATE 02:00" +%s)
+  since=$(date -d "$RUN_DATE 01:55" --iso-8601=seconds)
+  deadline=$(date -d "$RUN_DATE $NIGHTLY_DEADLINE" +%s)
+  while :; do
+    if [ "$(date +%s)" -ge "$start" ] && \
+       docker logs --since "$since" policy-tracker-scheduler-1 2>&1 | grep -q "Nightly pipeline finished"; then
+      log "nightly finished"
+      return 0
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      log "nightly not finished by $NIGHTLY_DEADLINE"
+      return 1
+    fi
+    sleep 60
+  done
+}
+
+log "=== overnight eval $RUN_DATE @ $SHA ==="
+[ -d "$SRC" ] || { log "missing $SRC"; exit 2; }
+qwen_healthy || { log "Qwen not healthy at start"; exit 3; }
+
+stage snapshot || exit 4
+stage reanalyze --limit 10 || exit 5
+stage score --tag qwen --limit 10 --base-url http://host.docker.internal:8080/v1 --model-name Qwen3.6-27B-Q8_0.gguf || exit 6
+log "timing sample written"
+touch "$OUT/run-$RUN_DATE/.timing_ready"
+
+stage reanalyze || exit 7
+stage score --tag qwen --base-url http://host.docker.internal:8080/v1 --model-name Qwen3.6-27B-Q8_0.gguf || exit 8
+log "Qwen work done"
+
+if wait_for_nightly; then
+  log "swapping to Gemma"
+  systemctl stop "$QWEN_UNIT"
+  SWAPPED=1
+  sleep 5
+  if curl -sf -m 900 http://127.0.0.1:11434/v1/chat/completions -H 'Content-Type: application/json' \
+      -d "{\"model\":\"$GEMMA_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply OK\"}]}" >/dev/null; then
+    log "Gemma loaded: $(ollama ps | tail -1)"
+    LLM_MAX_CONTEXT_TOKENS=32768 stage score --tag gemma --base-url http://host.docker.internal:11434/v1 \
+      --model-name "$GEMMA_MODEL" --primary-limit "$GEMMA_PRIMARY_LIMIT" || log "Gemma scoring exited non-zero"
+  else
+    log "Gemma failed to load; report will hold everything for missing second check"
+  fi
+  swap_back || true
+else
+  slack ":warning: Overnight eval: the nightly pipeline had not finished by $NIGHTLY_DEADLINE, so the Gemma pass was skipped (every record will be held for 'no Gemma second-model check')."
+fi
+
+stage report || exit 9
+log "=== done ==="

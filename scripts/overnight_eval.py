@@ -1,0 +1,353 @@
+#!/usr/bin/env python3
+"""Overnight eval job (docs/ANALYSIS_EVAL_PLAN.md Phases 1-5). Never writes to Airtable.
+
+Stages, each resumable and run by deploy/overnight_eval.sh:
+  snapshot    read Pending + Live once into <run>/snapshot.json
+  reanalyze   Qwen draft for every in-scope record -> <run>/staging.jsonl (+ texts/)
+  score       independent re-derivation + claim check -> <run>/score-<tag>.jsonl
+  report      gold scoring, thresholds, gates -> release-<date>.md/.csv/.json + Slack
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import os
+import sys
+import time
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import eval_pipeline as ep  # noqa: E402
+
+logger = logging.getLogger("overnight_eval")
+
+
+def block_airtable_writes() -> None:
+    """Belt and braces for 'do not write to Airtable': any write raises."""
+    from pyairtable import Table
+
+    def _refuse(*_a, **_k):
+        raise RuntimeError("overnight_eval must not write to Airtable")
+
+    for name in ("create", "update", "delete", "batch_create", "batch_update", "batch_delete", "batch_upsert"):
+        if hasattr(Table, name):
+            setattr(Table, name, _refuse)
+
+
+def run_dir(args) -> Path:
+    path = Path(args.out) / f"run-{args.run_date}"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def git_sha() -> str:
+    from provenance import git_commit_sha
+
+    return git_commit_sha() or os.getenv("GIT_COMMIT_SHA", "unknown")
+
+
+# --- snapshot -----------------------------------------------------------------
+
+
+def cmd_snapshot(args) -> int:
+    from airtable_client import AirtableClient
+
+    client = AirtableClient()
+    pending = client.pending_table.all()
+    live = client.live_table.all()
+    out = run_dir(args) / "snapshot.json"
+    out.write_text(
+        json.dumps(
+            {"taken_at": datetime.now(timezone.utc).isoformat(), "pending": pending, "live": live},
+            ensure_ascii=False,
+            default=str,
+        )
+    )
+    gold = ep.load_gold_labels(ROOT / "docs" / "gold_lineage_labels.csv")
+    items, counts = ep.select_work_items(
+        pending, live, gold, ep.load_family_types(ROOT / "docs" / "pending_family_map.csv")
+    )
+    (run_dir(args) / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
+    logger.info("snapshot: %d pending, %d live -> %s", len(pending), len(live), counts)
+    print(json.dumps(counts))
+    return 0
+
+
+def load_items(args) -> list[dict]:
+    items = json.loads((run_dir(args) / "items.json").read_text())
+    # Gold first: scoring depends on it, and it is the smallest set.
+    return sorted(items, key=lambda i: (i["role"] != "gold", i["record_id"]))
+
+
+# --- reanalyze ------------------------------------------------------------------
+
+
+def _processor():
+    from api_client import APIClient
+    from bill_processor import BillProcessor
+    from document_processor import DocumentProcessor
+    from indigenous_database import IndigenousDatabase
+    from llm.factory import get_llm_provider
+
+    llm = get_llm_provider()
+    db = IndigenousDatabase()
+    db.ensure_loaded()
+    return BillProcessor(APIClient(os.environ["LEGISCAN_KEY"]), llm, DocumentProcessor(llm), db)
+
+
+_COMPILED_KEYS = (
+    "chat_summary",
+    *(f"{k}_eval" for k in ep.EVAL_FIELDS),
+    *(f"{k}_expl" for k in ep.EVAL_FIELDS),
+    "categories_eval",
+    "uic_pros",
+    "uic_cons",
+    "validation_warnings",
+    "document_type",
+    "authorizing_instruments",
+    "parent_requirement_findings",
+    "analysis_provenance",
+    "implements",
+)
+
+
+def _status_from_message(message: str) -> str:
+    lowered = (message or "").lower()
+    if "needs_text" in lowered:
+        return "needs_text"
+    if "doc_too_large" in lowered:
+        return "doc_too_large"
+    return "error"
+
+
+def cmd_reanalyze(args) -> int:
+    rd = run_dir(args)
+    staging = rd / "staging.jsonl"
+    done = {r["record_id"] for r in ep.read_jsonl(staging)}
+    items = [i for i in load_items(args) if i["record_id"] not in done]
+    if args.limit:
+        items = items[: args.limit]
+    processor = _processor()
+    timings: list[float] = []
+    total_scope = len(json.loads((rd / "items.json").read_text()))
+    for n, item in enumerate(items, 1):
+        processor.compiled_bill = {}
+        started = time.monotonic()
+        row = {"record_id": item["record_id"], "role": item["role"], "url": item["url"]}
+        if not item["url"]:
+            row.update(status="error", error="record has no URL")
+        else:
+            try:
+                ok, message = processor.process_bill(item["url"])
+            except Exception as exc:  # noqa: BLE001 - one bad record must not stop the night
+                ok, message = False, f"{type(exc).__name__}: {exc}"
+            cb = processor.compiled_bill
+            if ok:
+                row["status"] = "ok"
+                row["compiled"] = {k: cb.get(k) for k in _COMPILED_KEYS if k in cb}
+                row["bill_data"] = {
+                    k: v for k, v in (cb.get("bill_data") or {}).items() if k not in ("Analysis Provenance",)
+                }
+                text_dir = rd / "texts"
+                text_dir.mkdir(exist_ok=True)
+                (text_dir / f"{item['record_id']}.json").write_text(
+                    json.dumps(
+                        {"primary": cb.get("decoded_text") or "", "related": cb.get("related_context") or ""},
+                        ensure_ascii=False,
+                    )
+                )
+            else:
+                row.update(status=_status_from_message(message), error=str(message)[:2000])
+        row["seconds"] = round(time.monotonic() - started, 1)
+        ep.append_jsonl(staging, row)
+        timings.append(row["seconds"])
+        logger.info("[%d/%d] %s %s %.0fs", n, len(items), item["record_id"], row["status"], row["seconds"])
+        if len(timings) == 10 or (args.limit and n == len(items)):
+            _write_timing(rd, timings, total_scope)
+    _write_timing(rd, timings, total_scope)
+    return 0
+
+
+def _write_timing(rd: Path, timings: list[float], total_scope: int) -> None:
+    if not timings:
+        return
+    per = sum(timings) / len(timings)
+    payload = {
+        "measured_records": len(timings),
+        "seconds_per_record_draft": round(per, 1),
+        "scope_records": total_scope,
+        "projected_draft_hours": round(per * total_scope / 3600, 2),
+        "written_at": datetime.now(timezone.utc).isoformat(),
+    }
+    (rd / "timing.json").write_text(json.dumps(payload, indent=2))
+
+
+# --- score ----------------------------------------------------------------------
+
+
+def cmd_score(args) -> int:
+    from llm.openai_compat import OpenAICompatProvider
+
+    rd = run_dir(args)
+    out = rd / f"score-{args.tag}.jsonl"
+    done = {r["record_id"] for r in ep.read_jsonl(out)}
+    staged = [r for r in ep.read_jsonl(rd / "staging.jsonl") if r.get("status") == "ok"]
+    staged = list(ep.latest_by_record(staged).values())
+    staged.sort(key=lambda r: (r["role"] != "gold", r["record_id"]))
+    provider = OpenAICompatProvider(base_url=args.base_url, model=args.model_name)
+    for n, s in enumerate(staged, 1):
+        if s["record_id"] in done:
+            continue
+        if args.limit and n > args.limit:
+            break
+        texts = json.loads((rd / "texts" / f"{s['record_id']}.json").read_text())
+        primary, related = texts["primary"], texts["related"]
+        source = f"{primary}\n{related}"
+        row = {"record_id": s["record_id"], "role": s["role"], "model": args.model_name, "tag": args.tag}
+        started = time.monotonic()
+        try:
+            user, cut1 = ep.build_rederive_user(primary, related, primary_limit=args.primary_limit)
+            raw = _complete(provider, ep.REDERIVE_SYSTEM, user, ep.REDERIVE_SCHEMA)
+            row["rederive"] = ep.parse_rederive(raw, source)
+            user, cut2 = ep.build_claimcheck_user(s, primary, related, primary_limit=args.primary_limit)
+            raw = _complete(provider, ep.CLAIMCHECK_SYSTEM, user, ep.CLAIMCHECK_SCHEMA)
+            row["claimcheck"] = ep.parse_claimcheck(raw, source)
+            row["truncated"] = cut1 or cut2
+            row["status"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            row.update(status="error", error=f"{type(exc).__name__}: {exc}"[:2000])
+        row["seconds"] = round(time.monotonic() - started, 1)
+        ep.append_jsonl(out, row)
+        logger.info("[%s %d/%d] %s %s %.0fs", args.tag, n, len(staged), s["record_id"], row["status"], row["seconds"])
+    return 0
+
+
+def _complete(provider, system: str, user: str, schema: dict) -> dict:
+    last = None
+    for _ in range(2):
+        try:
+            return provider.complete_json(system, user, schema=schema)
+        except ValueError as exc:  # malformed JSON: one retry
+            last = exc
+    raise last  # type: ignore[misc]
+
+
+# --- report ---------------------------------------------------------------------
+
+
+def cmd_report(args) -> int:
+    from score_gold import score_gold
+
+    rd = run_dir(args)
+    items = {i["record_id"]: i for i in json.loads((rd / "items.json").read_text())}
+    staged = ep.latest_by_record(ep.read_jsonl(rd / "staging.jsonl"))
+    qwen = ep.latest_by_record(ep.read_jsonl(rd / "score-qwen.jsonl"))
+    gemma = ep.latest_by_record(ep.read_jsonl(rd / "score-gemma.jsonl"))
+
+    # Every Qwen/Gemma discrepancy, with both answers and the evidence each used.
+    disc_path = rd / "discrepancies.jsonl"
+    disc_path.unlink(missing_ok=True)
+    n_disc = 0
+    for rid, s in staged.items():
+        for d in ep.discrepancies(s, qwen.get(rid), gemma.get(rid)):
+            ep.append_jsonl(disc_path, {"record_id": rid, "role": items.get(rid, {}).get("role"), **d})
+            n_disc += 1
+
+    gold = score_gold(items, staged, qwen, gemma, sha=git_sha())
+    (rd / f"gold-{git_sha()[:12]}.json").write_text(json.dumps(gold, indent=2, default=str))
+
+    edited = _human_edits(rd, items)
+    thresholds = gold["thresholds"]
+    rows = []
+    for rid, item in items.items():
+        if item["role"] != "backlog":
+            continue
+        s, q, g = staged.get(rid), qwen.get(rid), gemma.get(rid)
+        reasons = ep.hard_gate_reasons(item, s, q, g, human_edited=edited.get(rid))
+        conf = ep.record_confidence(s, q, g) if s and s.get("status") == "ok" else None
+        th = thresholds.get(item["doc_type"], {})
+        if conf is not None and not reasons:
+            if not th.get("release_enabled"):
+                reasons.append(th.get("why_disabled") or "no validated threshold for this type")
+            elif conf.score < th["threshold"]:
+                reasons.append(f"score {conf.score:.2f} below threshold {th['threshold']:.2f}")
+        rows.append(
+            {
+                "record_id": rid,
+                "state": item["state"],
+                "title": item["title"],
+                "doc_type": item["doc_type"],
+                "url": item["url"],
+                "decision": "release" if not reasons else "hold",
+                "score": conf.score if conf else "",
+                "agreement": conf.agreement if conf else "",
+                "claim_precision": conf.claim_precision if conf else "",
+                "hold_reasons": "; ".join(reasons),
+                "summary": ((s or {}).get("compiled") or {}).get("chat_summary", ""),
+                "bill_data": (s or {}).get("bill_data"),
+            }
+        )
+    from report_release import write_release_report
+
+    paths = write_release_report(
+        rd, args.run_date, rows, gold, n_disc, sha=git_sha(), timing=_read_json(rd / "timing.json")
+    )
+    if not args.no_slack:
+        from slack_client import SlackNotifier
+
+        SlackNotifier(backfill_summary=True).notify_release_report(paths["summary"])
+    print(json.dumps(paths["summary"], indent=2, default=str))
+    return 0
+
+
+def _read_json(path: Path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def _human_edits(rd: Path, items: dict) -> dict[str, bool | None]:
+    """True if a reviewer changed the record since the automated draft; None = no baseline."""
+    import automated_baseline as ab
+
+    snap = _read_json(rd / "snapshot.json")
+    pending = [r for r in snap.get("pending", []) if r["id"] in items]
+    result = ab.compare_to_current(ab.load_baseline(), [("Pending", r) for r in pending])
+    out: dict[str, bool | None] = {rid: None for rid in items}
+    for rec in result["records"]:
+        out[rec["current_record_id"]] = bool(rec["changed"])
+    return out
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("stage", choices=["snapshot", "reanalyze", "score", "report"])
+    parser.add_argument("--out", default=str(ROOT / "data" / "eval"))
+    parser.add_argument("--run-date", default=date.today().isoformat())
+    parser.add_argument("--limit", type=int, default=0)
+    parser.add_argument("--tag", default="qwen")
+    parser.add_argument("--base-url", default=os.getenv("LLM_BASE_URL", ""))
+    parser.add_argument("--model-name", default=os.getenv("LLM_MODEL", ""))
+    parser.add_argument("--primary-limit", type=int, default=400_000)
+    parser.add_argument("--no-slack", action="store_true")
+    args = parser.parse_args()
+
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    from dotenv import load_dotenv
+
+    load_dotenv(ROOT / ".env")
+    block_airtable_writes()
+    sys.path.insert(0, str(ROOT / "scripts"))
+    return {"snapshot": cmd_snapshot, "reanalyze": cmd_reanalyze, "score": cmd_score, "report": cmd_report}[
+        args.stage
+    ](args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

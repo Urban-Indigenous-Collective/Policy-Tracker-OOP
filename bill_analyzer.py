@@ -63,10 +63,16 @@ ANALYSIS_SYSTEM = (
     "Classify document_type as exactly one of: bill, resolution, executive_order, "
     "proclamation, press_release, resource_page, plan, report, other. "
     "List every authorizing_instruments entry you name in the summary (and any others "
-    "named in the primary or Related text) as {name, cite, relationship, found_in}, "
+    "named in the primary or Related text) as {name, cite, relationship, found_in, kind}, "
     "where relationship is exactly one of implements, funds, amends, references, urges, "
-    "and found_in is primary or related. Every name/cite must be copied from the "
-    "provided text — never invent one that is not actually present."
+    "and found_in is primary or related. kind separates a legal parent from context: "
+    "law_or_eo ONLY for a statute or executive order this document carries out (give the "
+    "pinpoint cite when stated); administrative for an AG/DOJ initiative, directive or "
+    "program; plan for a plan or task-force recommendation; memorial for a memorial or "
+    "resolution; amended_statute for a statute this bill amends; companion for a related "
+    "or earlier bill; cited for anything else merely mentioned. A bill that creates its "
+    "own program does not carry out a law — list nothing as law_or_eo for it. Every "
+    "name/cite must be copied from the provided text — never invent one."
 )
 
 QUOTE_EXTRACT_SYSTEM = (
@@ -145,6 +151,7 @@ ANALYSIS_SCHEMA = {
             "cite": "statute/EO cite if given, else empty",
             "relationship": "implements | funds | amends | references | urges",
             "found_in": "primary | related",
+            "kind": "law_or_eo | administrative | plan | memorial | amended_statute | companion | cited",
         }
     ],
 }
@@ -434,6 +441,15 @@ class BillAnalyzer:
                         cite=inst.cite,
                         relationship=relationship_for_mention(bill_text, alias),
                         found_in=FoundIn.PRIMARY,
+                        # A legal parent only counts when this document carries it
+                        # out; a bare mention of a statute is context (§1b).
+                        kind=(
+                            inst.kind
+                            if inst.kind != "law_or_eo"
+                            or relationship_for_mention(bill_text, alias)
+                            in ("implements", "funds")
+                            else "cited"
+                        ),
                     )
                 )
 

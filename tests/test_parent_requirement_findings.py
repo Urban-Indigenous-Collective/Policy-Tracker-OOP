@@ -24,6 +24,7 @@ FIXTURE_REGISTRY = [
         "aliases": ["Fixture Law"],
         "jurisdiction": "XX",
         "type": "law",
+        "kind": "law_or_eo",
         "cite": "XX Fixture Law",
         "status": "enacted",
         "established": "A fixture law for testing.",
@@ -81,7 +82,7 @@ def _analysis(**overrides):
         "survivor_relative_input_eval": "No",
         "survivor_relative_input_expl": "No",
         "categories": [],
-        "authorizing_instruments": [{"name": "Fixture Law"}],
+        "authorizing_instruments": [{"name": "Fixture Law", "kind": "law_or_eo"}],
     }
     data.update(overrides)
     return BillAnalysis.model_validate(data)
@@ -120,3 +121,24 @@ def test_no_findings_when_instrument_not_in_registry(fixture_registry):
     analysis = _analysis(authorizing_instruments=[{"name": "Some Other Law"}])
     compute_parent_requirement_findings(analysis, "text", "")
     assert analysis.parent_requirement_findings == []
+
+
+def test_no_findings_when_instrument_is_not_law_or_eo(fixture_registry):
+    # §1b: an initiative, plan or memorial is context, never a compliance target.
+    analysis = _analysis(authorizing_instruments=[{"name": "Fixture Law", "kind": "plan"}])
+    compute_parent_requirement_findings(analysis, "nothing about reporting", "")
+    assert analysis.parent_requirement_findings == []
+
+
+def test_no_findings_when_registry_entry_is_not_law_or_eo(monkeypatch, tmp_path):
+    entry = dict(FIXTURE_REGISTRY[0], kind="administrative")
+    path = tmp_path / "instruments.json"
+    path.write_text(json.dumps([entry]))
+    monkeypatch.setattr(instruments, "DEFAULT_REGISTRY_PATH", path)
+    instruments.reset_instrument_registry_cache()
+    try:
+        analysis = _analysis()
+        compute_parent_requirement_findings(analysis, "nothing about reporting", "")
+        assert analysis.parent_requirement_findings == []
+    finally:
+        instruments.reset_instrument_registry_cache()

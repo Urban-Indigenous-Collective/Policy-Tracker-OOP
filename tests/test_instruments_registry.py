@@ -77,3 +77,21 @@ def test_relationship_for_mention_labels_funds_and_amends():
         in ("implements", "funds")
     )
     assert relationship_for_mention("An Act to amend Ida's Law.", "Ida's Law") == "amends"
+
+
+def test_registry_kinds_and_hb208_not_a_parent():
+    registry = InstrumentRegistry()
+    assert registry.get("nm-state-response-plan-2022").kind == "plan"
+    assert registry.get("nm-sjm2-2024").kind == "memorial"
+    assert registry.get("doj-mmip-initiative-2019").kind == "administrative"
+    assert registry.get("ok-sb172-idas-law").kind == "law_or_eo"
+    for inst in registry.all():
+        assert not any("hb208" in p.lower() for p in inst.parents)
+        assert all(alias.upper().replace(" ", "") != "HB208" for alias in inst.aliases)
+
+
+def test_registry_has_reviewed_law_or_eo_parents():
+    registry = InstrumentRegistry()
+    assert registry.get("vawa-2005-sec-903").kind == "law_or_eo"
+    found = registry.find_mentions("Not Invisible Act of 2019 (Pub. L. 116-166), §4(c)(2)(C)")
+    assert any(inst.id == "not-invisible-act-2020" for inst in found)

@@ -136,3 +136,46 @@ def test_pros_and_cons_prompt_includes_document_type_and_excerpt():
     assert "HB278" in sent
     assert "implements HB278's directory requirement" in sent
     assert "HB278 created the task force" in sent
+
+
+def test_instrument_kind_normalizes_and_defaults_to_cited():
+    analysis = BillAnalysis.model_validate(
+        _analysis_dict(
+            authorizing_instruments=[
+                {"name": "EO 14053", "kind": "executive order"},
+                {"name": "MMIP Initiative", "kind": "administrative"},
+                {"name": "Something", "kind": "nonsense"},
+            ]
+        )
+    )
+    kinds = [inst.kind.value for inst in analysis.authorizing_instruments]
+    assert kinds == ["law_or_eo", "administrative", "cited"]
+
+
+def test_authorizing_instruments_accepts_split_by_kind_shape():
+    analysis = BillAnalysis.model_validate(
+        _analysis_dict(
+            authorizing_instruments={
+                "law_or_eo": [{"name": "Ida's Law", "cite": "74 O.S. §150.12A-1"}],
+                "other": ["2022 State Response Plan"],
+            }
+        )
+    )
+    by_name = {inst.name: inst.kind.value for inst in analysis.authorizing_instruments}
+    assert by_name == {"Ida's Law": "law_or_eo", "2022 State Response Plan": "cited"}
+
+
+def test_merged_registry_instrument_is_law_or_eo_only_when_carried_out():
+    implementing = _MockLLMProvider([_analysis_dict()])
+    analyzer = BillAnalyzer(implementing, cache_dir="/tmp/policy-tracker-test-cache")
+    analyzer.cache_enabled = False
+    analysis, _ = analyzer.analyze_bill("Appropriations to implement Ida's Law.", "")
+    idas = next(i for i in analysis.authorizing_instruments if i.name == "Ida's Law")
+    assert idas.kind.value == "law_or_eo"
+
+    mentioning = _MockLLMProvider([_analysis_dict()])
+    analyzer = BillAnalyzer(mentioning, cache_dir="/tmp/policy-tracker-test-cache")
+    analyzer.cache_enabled = False
+    analysis, _ = analyzer.analyze_bill("A day of remembrance consistent with Ida's Law.", "")
+    idas = next(i for i in analysis.authorizing_instruments if i.name == "Ida's Law")
+    assert idas.kind.value == "cited"

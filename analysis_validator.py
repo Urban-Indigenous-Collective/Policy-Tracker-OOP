@@ -272,8 +272,12 @@ def compute_parent_requirement_findings(
     findings: List[ParentRequirementFinding] = []
     seen: set[tuple[str, str]] = set()
     for inst_ref in analysis.authorizing_instruments:
+        # §1b: only a legal parent (statute or EO) has requirements that can be
+        # "not identified"; initiatives, plans, memorials etc. are context.
+        if inst_ref.kind.value != "law_or_eo":
+            continue
         registry_inst = by_label.get(inst_ref.name.strip().lower())
-        if registry_inst is None:
+        if registry_inst is None or registry_inst.kind != "law_or_eo":
             continue
         for requirement in registry_inst.requirements:
             quote = (requirement.quote or "").strip()
@@ -527,4 +531,11 @@ def analysis_to_compiled_fields(analysis: BillAnalysis, pros_cons: ProsConsResul
         "uic_pros": format_numbered_list(pros_cons.uic_pros),
         "uic_cons": format_numbered_list(pros_cons.uic_cons),
         "validation_warnings": "; ".join(warnings) if warnings else "",
+        # Not Airtable columns (parse_bill_object never maps them); read by the
+        # eval/release tooling.
+        "document_type": analysis.document_type.value,
+        "authorizing_instruments": [i.model_dump(mode="json") for i in analysis.authorizing_instruments],
+        "parent_requirement_findings": [
+            f.model_dump(mode="json") for f in analysis.parent_requirement_findings
+        ],
     }
