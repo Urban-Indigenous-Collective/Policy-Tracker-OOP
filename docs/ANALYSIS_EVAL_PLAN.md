@@ -5,7 +5,7 @@ Owner: Austin. Implementation: Claude Code, working in this repo.
 
 Goal: reanalyze the ~330 Pending policies with complete legal context, score the output against the human gold set, check it with an independent second model, and auto-release only the backlog records that clear strict gates, once. After that, every new record is reviewed by a person and the gold set keeps growing.
 
-Companion file: `docs/gold_lineage_labels_DRAFT.csv` (draft labels that a reviewer must confirm).
+Companion file: `docs/gold_lineage_labels.csv`: **reviewed** lineage labels for the gold set (supersedes `gold_lineage_labels_DRAFT.csv`). It is UTF-8 with a BOM, so read it with `encoding='utf-8-sig'`.
 
 ---
 
@@ -44,6 +44,22 @@ Companion file: `docs/gold_lineage_labels_DRAFT.csv` (draft labels that a review
 3. **Gap wording must be checkable and must not overclaim:** "HB278 requires [verbatim quote]. No reporting mechanism was identified in this page or in [list of sources searched]." Never "the agency is not complying."
 4. **A record with a parent-requirement gap is never auto-released.** It goes to human review.
 5. **Implementation documents are evaluated as implementations.** The summary names the instrument the document implements. Pros/cons do not criticize a resource page for lacking things its parent law provides.
+
+## 1b. Lineage rules from the reviewed gold labels (12/1)
+
+The reviewed labels separate two things the draft had merged. The pipeline must keep them apart:
+
+- **`carries_out_law_or_EO` (Y/N/HOLD) + `law_or_EO_carried_out`:** a *legal* parent, i.e. a statute or executive order the document carries out, with a pinpoint cite. Only 5 of 41 gold rows are Y (#1, #27, #36: EO 14053 + Not Invisible Act §4; #39: Ida's Law, 74 O.S. §150.12A-1; #40: NM EO 2021-013).
+- **`other_lineage_instruments`:** context that is *not* a legal mandate: AG/DOJ initiatives, deputy AG directives, task-force recommendations, plans, memorials, companion bills, statutes being amended, earlier failed versions.
+- **`reviewed_relationship`:** a short human description (e.g. "Implements an Attorney General initiative", "Proposes to amend a statute", "Lists services without identifying a direct mandate").
+
+Consequences:
+- Schema S1: `authorizing_instruments` gets a `kind` of `law_or_eo` vs `administrative` / `plan` / `memorial` / `amended_statute` / `companion` / `cited`. Score `law_or_EO_carried_out` exactly; score other lineage as recall.
+- **Parent-requirement checks (S2) run only when there is a `law_or_eo` parent.** An administrative initiative, plan or memorial is context, not a mandate whose "requirements" can be failed. Example: #41 NM resources page and #38 clearinghouse have no direct mandate, so no compliance gap should be reported against them.
+- Registry (§3): seed `data/instruments.json` from these rows, using `law_or_EO_carried_out`, `other_lineage_instruments`, `source_url` and `supporting_source_urls`. Pinpoint cites are human-verified.
+- **Correction:** NM HB208 (2021) stayed in committee. It is not an enacted extension of the task force. Do not put it in the registry as a parent.
+- **HOLD rows:** #9 (IL: likely HB5411 in the 103rd GA, not HB541) and #30 (MS Choctaw release: match unconfirmed). Exclude both from scoring until resolved.
+- #10 KS SB455: introduced text is now located (LegiScan doc 2140407). It can be scored for evals once the text is fetched; summary still not a benchmark.
 
 ---
 
@@ -191,7 +207,7 @@ Soft score (for records passing the gates): weighted agreement + claim-check pre
 Expected first run: release candidates come from the ~175 bills/resolutions. Press releases, pages, plans, proclamations and EOs get their own threshold once Phase 1b adds 20–30 reviewed examples of those types; until then they go to people.
 
 ### Phase 5 — Release
-- The overnight job writes `data/eval/release-<date>.md/.csv`: per-type gold test score, threshold used, and the release candidates with their scores and any discrepancies.
+- The overnight job writes `data/eval/release-<date>.md/.csv` and posts a summary to Slack (new `SlackClient.notify_release_report`, reusing `_post`/`_chunk_lines` and `SLACK_WEBHOOK_URL`) with the file path: per-type gold test score, threshold used, and the release candidates with their scores and any discrepancies.
 - Austin approves the batch once in the morning (one go/no-go on the threshold, not record-by-record). The job then sets those records to Approved and the normal approval sync publishes them with provenance `auto-released`.
 - No post-release spot check. The held-out gold **test** split is the accuracy check, so it must never be used for tuning. Released records keep the `auto-released` tag so any one can be pulled later.
 - Everything below threshold or caught by a never-release rule goes to the human queue, lowest confidence first.
@@ -206,7 +222,8 @@ Expected first run: release candidates come from the ~175 bills/resolutions. Pre
 ## 5. What only Austin decides or does
 
 - [ ] Review the 49 records in `docs/gold_expansion_review_list.csv` (P2 now; P1 and P3 after Phase 0 reanalysis).
-- [ ] Confirm or correct `docs/gold_lineage_labels_DRAFT.csv` (~30–45 min), especially the rows marked VERIFY and the parent-requirement column for the ~10 implementation docs.
+- [x] Gold lineage labels reviewed (`docs/gold_lineage_labels.csv`, 12/1). Open: resolve HOLD rows #9 and #30.
+- [ ] ~~Confirm `docs/gold_lineage_labels_DRAFT.csv`~~ (~30–45 min), especially the rows marked VERIFY and the parent-requirement column for the ~10 implementation docs.
 - [ ] Confirm registry entries as they are drafted.
 - [x] Second model: Gemma 3 27B (8-bit) on the UIC server. No hosted models (data sovereignty).
 - [ ] Approve the morning release batch (Phase 5).
