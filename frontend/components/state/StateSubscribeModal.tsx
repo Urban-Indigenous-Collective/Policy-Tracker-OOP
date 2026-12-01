@@ -55,7 +55,9 @@ export function StateSubscribeModal({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [offerManage, setOfferManage] = useState(false);
   const stepRef = useRef(step);
-  stepRef.current = step;
+  useEffect(() => {
+    stepRef.current = step;
+  }, [step]);
 
   useEffect(() => {
     if (!open) return;
