@@ -334,15 +334,16 @@ class LegiScanProcessor:
             return "Error: Document format not supported or missing", None
 
 
-    def get_legiscan_text(self, legiscan_url, doc_id=None, document_processor=None):
+    def get_legiscan_text(self, legiscan_url, doc_id=None, bill_id=None, document_processor=None):
         """
         Retrieves the bill text from LegiScan using either a provided doc_id or by processing the URL to get the bill ID.
         """
         # Use the provided doc_id if available
         print(f"Retrieved doc ID: {doc_id}")
-        bill_id = None
 
-        if doc_id:
+        if bill_id:
+            print(f"Using provided bill ID: {bill_id}")
+        elif doc_id:
             # Get bill text details using the doc_id
             bill_text_details = self.api_client.get_bill_text(doc_id)
             bill_id = bill_text_details.get('bill_id')
