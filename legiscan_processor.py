@@ -329,6 +329,10 @@ class LegiScanProcessor:
         """
         Fetches the bill text data using the bill ID and stores the document ID.
         If a document ID is provided, it uses that instead.
+
+        Returns ``(None, doc_id_or_None)`` on failure — never an error *string* as the
+        decoded text, which would otherwise be handed straight to the LLM as if it were
+        the bill (G1: the analyzer has no way to tell "Error: ..." apart from real text).
         """
         if doc_id:
             print(f"Using provided document ID: {doc_id}")
@@ -337,7 +341,7 @@ class LegiScanProcessor:
 
             if not bill_details or 'bill' not in bill_details or 'texts' not in bill_details['bill']:
                 print("Error: Bill text data not available or no documents found.")
-                return "Error: Bill text data not available", None
+                return None, None
 
             last_doc = latest_text_entry(bill_details['bill']['texts']) or {}
             doc_id = last_doc.get('doc_id')
@@ -348,7 +352,7 @@ class LegiScanProcessor:
 
         if not bill_text_data or 'doc' not in bill_text_data:
             print("Error: Bill text data not available or document missing.")
-            return "Error: Bill text data not available", None
+            return None, doc_id
 
         mime_type = bill_text_data.get("mime")
         print(f"MIME type of the document: {mime_type}")
@@ -366,7 +370,7 @@ class LegiScanProcessor:
 
         else:
             print("Error: Document format not supported or missing.")
-            return "Error: Document format not supported or missing", None
+            return None, doc_id
 
 
     def get_legiscan_text(self, legiscan_url, doc_id=None, bill_id=None, document_processor=None):

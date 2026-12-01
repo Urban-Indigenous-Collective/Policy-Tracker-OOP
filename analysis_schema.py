@@ -12,6 +12,97 @@ class EvalAnswer(str, Enum):
     SOMEWHAT = "Somewhat"
 
 
+class DocumentType(str, Enum):
+    """S1: what kind of document this is — lets the pipeline (and pros/cons, G7)
+    judge a resource page or press release as an implementation of something else,
+    rather than as if it were the law itself."""
+
+    BILL = "bill"
+    RESOLUTION = "resolution"
+    EXECUTIVE_ORDER = "executive_order"
+    PROCLAMATION = "proclamation"
+    PRESS_RELEASE = "press_release"
+    RESOURCE_PAGE = "resource_page"
+    PLAN = "plan"
+    REPORT = "report"
+    OTHER = "other"
+
+
+class InstrumentRelationship(str, Enum):
+    IMPLEMENTS = "implements"
+    FUNDS = "funds"
+    AMENDS = "amends"
+    REFERENCES = "references"
+    URGES = "urges"
+
+
+class FoundIn(str, Enum):
+    PRIMARY = "primary"
+    RELATED = "related"
+
+
+class AuthorizingInstrument(BaseModel):
+    """S1: a named parent law/EO/task force this document cites, funds, implements,
+    amends, or urges — never invented (see the ``name_or_cite_must_appear`` validator
+    on ``BillAnalysis``, which drops any instrument not actually present in the
+    primary or related text)."""
+
+    name: str
+    cite: str = ""
+    relationship: InstrumentRelationship = InstrumentRelationship.REFERENCES
+    found_in: FoundIn = FoundIn.PRIMARY
+
+    @field_validator("relationship", mode="before")
+    @classmethod
+    def normalize_relationship(cls, value):
+        text = str(value or "").strip().lower()
+        try:
+            return InstrumentRelationship(text)
+        except ValueError:
+            return InstrumentRelationship.REFERENCES
+
+    @field_validator("found_in", mode="before")
+    @classmethod
+    def normalize_found_in(cls, value):
+        text = str(value or "").strip().lower()
+        try:
+            return FoundIn(text)
+        except ValueError:
+            return FoundIn.PRIMARY
+
+
+class RequirementStatus(str, Enum):
+    """S2: a child document's compliance with one of its parent instrument's
+    requirements — never 'the agency is not complying' (rubric §1.3), only whether
+    evidence was identified in the searched sources."""
+
+    MET = "met"
+    NOT_IDENTIFIED = "not_identified"
+    NOT_YET_DUE = "not_yet_due"
+
+
+class ParentRequirementFinding(BaseModel):
+    """S2: one parent-law requirement check. ``requirement_quote`` must be verbatim
+    from the registry's stored parent text; ``evidence_quote`` (if any) must be
+    verbatim from the child document or a related implementation document — never
+    paraphrased, never fabricated."""
+
+    instrument: str
+    requirement_quote: str
+    status: RequirementStatus = RequirementStatus.NOT_IDENTIFIED
+    evidence_quote: str = ""
+    sources_searched: List[str] = Field(default_factory=list)
+
+    @field_validator("status", mode="before")
+    @classmethod
+    def normalize_status(cls, value):
+        text = str(value or "").strip().lower()
+        try:
+            return RequirementStatus(text)
+        except ValueError:
+            return RequirementStatus.NOT_IDENTIFIED
+
+
 class BillAnalysis(BaseModel):
     summary: str = Field(..., max_length=4000)
     gender_inclusive_eval: EvalAnswer
@@ -25,6 +116,35 @@ class BillAnalysis(BaseModel):
     survivor_relative_input_eval: EvalAnswer
     survivor_relative_input_expl: str = ""
     categories: List[str] = Field(default_factory=list)
+    document_type: DocumentType = DocumentType.OTHER
+    authorizing_instruments: List[AuthorizingInstrument] = Field(default_factory=list)
+    # S2: computed deterministically in analysis_validator, not LLM-populated —
+    # see compute_parent_requirement_findings.
+    parent_requirement_findings: List[ParentRequirementFinding] = Field(default_factory=list)
+
+    @field_validator("document_type", mode="before")
+    @classmethod
+    def normalize_document_type(cls, value):
+        text = str(value or "").strip().lower().replace(" ", "_").replace("-", "_")
+        try:
+            return DocumentType(text)
+        except ValueError:
+            return DocumentType.OTHER
+
+    @field_validator("authorizing_instruments", mode="before")
+    @classmethod
+    def normalize_authorizing_instruments(cls, value):
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            return []
+        out = []
+        for item in value:
+            if isinstance(item, dict) and str(item.get("name") or "").strip():
+                out.append(item)
+            elif isinstance(item, str) and item.strip():
+                out.append({"name": item.strip()})
+        return out
 
     @field_validator(
         "gender_inclusive_eval",
@@ -141,6 +261,12 @@ class GovMetadata(BaseModel):
     state: str
     title: str
     bill_number: str = ""
+    # G9: the instrument THIS document implements/funds/amends (e.g. "HB278",
+    # "EO14053"), kept separate from ``bill_number`` — the document's own number,
+    # if it has one. Dedup keys on (state, bill_number); conflating the two made an
+    # implementation page collide with the bill it implements (NM SJM2 vs. the NM DOJ
+    # page implementing it — see GOLD_SET.md entry 24).
+    implements: str = ""
     chamber: str = "Executive"
     chamber_details: str = ""
     session_title: str = ""

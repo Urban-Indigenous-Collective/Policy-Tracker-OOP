@@ -5,7 +5,8 @@ import time
 from typing import Callable, Optional
 
 from bill_analyzer import BillAnalyzer
-from document_text_store import get_document_text_store, infer_source_type
+from document_text_store import get_document_text_store, infer_source_type, is_usable_cached_text
+from provenance import build_analysis_provenance
 from legiscan_processor import LegiScanProcessor
 from gov_processor import GovProcessor
 from sponsor_utils import process_sponsors
@@ -112,7 +113,11 @@ class BillProcessor:
 
     def _load_related_program_context(self, url: str, primary_text: str) -> str:
         """Fetch parent program-page text when the primary page lacks authority cites."""
-        from analysis_context import needs_related_program_context, parent_program_urls
+        from analysis_context import (
+            _looks_like_listing_page,
+            needs_related_program_context,
+            parent_program_urls,
+        )
         from document_text_store import is_usable_cached_text
 
         if not needs_related_program_context(primary_text):
@@ -138,6 +143,10 @@ class BillProcessor:
                 except Exception as exc:
                     print(f"Related context fetch failed for {parent_url}: {exc}")
                     continue
+            # G2: an ancestor directory that is mostly a headline/link feed is not
+            # usable program context — skip it and try the next ancestor instead.
+            if text and _looks_like_listing_page(text):
+                continue
             if text:
                 # Keep context bounded so analysis prompts stay focused.
                 chunks.append(text[:8000])
@@ -153,20 +162,30 @@ class BillProcessor:
         exclude_bill_number: str | None = None,
         max_entries: int = 2,
     ) -> str:
-        """Pull Airtable summaries for named prior laws this bill implements/funds."""
+        """Parent-law context for named prior instruments this bill implements/funds/references.
+
+        G4: resolved against the human-written instrument registry (aliases + cites, no
+        implement/amend/fund verb required), including each match's resolved parents up
+        to depth 2 (law -> EO -> initiative chains). The registry's own text is the
+        primary, authoritative source (G6: never an unreviewed Pending summary).
+
+        G5/G6: supplemented — never substituted — with Live-only tracker rows under the
+        same name (Pending is never searched; that was the poisoning loop), matched by
+        state OR National/US so a state bill citing a federal law still finds the
+        national record (G5's verified failure case: a state-filtered search missed it).
+        """
         from analysis_context import (
-            extract_named_laws,
+            extract_named_instruments,
             format_named_law_context,
             needs_named_law_context,
             rank_named_law_entries,
             state_from_bill_url,
         )
-        from airtable_fields import BILL_OVERVIEW_FIELD, BILL_OVERVIEW_LINK_FIELD
 
         if not needs_named_law_context(primary_text):
             return ""
-        laws = extract_named_laws(primary_text)
-        if not laws:
+        instruments = extract_named_instruments(primary_text)[:max_entries]
+        if not instruments:
             return ""
 
         resolved_state = (state or state_from_bill_url(url) or "").strip().upper() or None
@@ -177,58 +196,81 @@ class BillProcessor:
         if m:
             exclude_bills.add(m.group(1).upper())
 
+        registry_rows = [
+            {
+                "name": inst.name,
+                "bill_number": "",
+                "state": inst.jurisdiction,
+                "status": inst.status,
+                "summary": (
+                    f"{inst.established} (Cite: {inst.cite})"
+                    if inst.cite
+                    else inst.established
+                ),
+                "url": inst.source_url,
+            }
+            for inst in instruments
+            if inst.established or inst.cite
+        ]
+
+        airtable_rows: list[dict] = []
         try:
             from airtable_client import AirtableClient
 
             client = getattr(self, "airtable_client", None) or AirtableClient()
         except Exception as exc:
             print(f"Named law context: Airtable unavailable ({exc})")
-            return ""
+            client = None
 
-        entries: list[dict] = []
-        seen_ids: set[str] = set()
-        for law in laws:
-            try:
-                rows = client.find_by_named_law(law, state=resolved_state)
-            except Exception as exc:
-                print(f"Named law Airtable search failed for {law!r}: {exc}")
-                continue
-            for row in rows:
-                rid = row.get("id") or ""
-                if rid in seen_ids:
-                    continue
-                fields = row.get("fields") or {}
-                overview = (
-                    fields.get(BILL_OVERVIEW_LINK_FIELD)
-                    or fields.get(BILL_OVERVIEW_FIELD)
-                    or ""
-                )
-                bill_no = str(fields.get("Bill Number") or "").strip().upper()
-                if overview and overview.rstrip("/") in {u.rstrip("/") for u in exclude_urls}:
-                    continue
-                if bill_no and bill_no in exclude_bills:
-                    continue
-                seen_ids.add(rid)
-                entries.append(
-                    {
-                        "name": fields.get("Name") or "",
-                        "bill_number": fields.get("Bill Number") or "",
-                        "state": fields.get("State") or "",
-                        "status": fields.get("Status") or "",
-                        "summary": fields.get("Summary") or "",
-                        "url": overview,
-                    }
-                )
+        if client is not None:
+            from airtable_fields import BILL_OVERVIEW_FIELD, BILL_OVERVIEW_LINK_FIELD
 
-        if not entries:
-            return ""
-        ranked = rank_named_law_entries(entries)[:max_entries]
-        formatted = format_named_law_context(ranked)
+            seen_ids: set[str] = set()
+            for inst in instruments:
+                try:
+                    rows = client.find_by_named_law(inst.short_label, state=resolved_state)
+                except Exception as exc:
+                    print(f"Named law Airtable search failed for {inst.short_label!r}: {exc}")
+                    continue
+                for row in rows:
+                    rid = row.get("id") or ""
+                    if rid in seen_ids:
+                        continue
+                    fields = row.get("fields") or {}
+                    # G6: never surface a row the Phase 5 auto-release pipeline produced
+                    # without human review (field is blank for every row today).
+                    if str(fields.get("Analysis Provenance") or "").strip().lower() == "auto-released":
+                        continue
+                    overview = (
+                        fields.get(BILL_OVERVIEW_LINK_FIELD)
+                        or fields.get(BILL_OVERVIEW_FIELD)
+                        or ""
+                    )
+                    bill_no = str(fields.get("Bill Number") or "").strip().upper()
+                    if overview and overview.rstrip("/") in {u.rstrip("/") for u in exclude_urls}:
+                        continue
+                    if bill_no and bill_no in exclude_bills:
+                        continue
+                    seen_ids.add(rid)
+                    airtable_rows.append(
+                        {
+                            "name": fields.get("Name") or "",
+                            "bill_number": fields.get("Bill Number") or "",
+                            "state": fields.get("State") or "",
+                            "status": fields.get("Status") or "",
+                            "summary": fields.get("Summary") or "",
+                            "url": overview,
+                        }
+                    )
+
+        entries = registry_rows + rank_named_law_entries(airtable_rows)[:max_entries]
+        formatted = format_named_law_context(entries)
         if not formatted:
             return ""
         return (
-            "Prior named-law tracker records (use to identify parent law lineage; "
-            "do not treat as the primary bill text):\n" + formatted
+            "Prior named-law context (registry entries are human-written and "
+            "authoritative; any tracker rows below are supplementary — do not treat "
+            "any of this as the primary bill text):\n" + formatted
         )
 
     def _write_doc_text_cache(
@@ -283,6 +325,12 @@ class BillProcessor:
                 )
                 if not bill_id:
                     error_msg = "Invalid or Unavailable LegiScan URL"
+                    self.compiled_bill["error"] = error_msg
+                    return False, error_msg
+
+                if not is_usable_cached_text(decoded_text or ""):
+                    error_msg = "needs_text: LegiScan returned no usable bill text"
+                    self.compiled_bill["needs_text"] = True
                     self.compiled_bill["error"] = error_msg
                     return False, error_msg
 
@@ -370,6 +418,10 @@ class BillProcessor:
                             "chamber": metadata.chamber,
                             "chamber_details": metadata.chamber_details,
                             "validation_warnings": "; ".join(warnings) if warnings else "",
+                            # G9: kept separate from bill_number (this doc's own
+                            # number) — not yet an Airtable column; see Implements
+                            # in docs/ANALYSIS_EVAL_PLAN.md S1/G9.
+                            "implements": metadata.implements,
                         }
                     )
                     self.indigenous_sponsors = processed_indigenous
@@ -431,10 +483,35 @@ class BillProcessor:
             self.compiled_bill["error"] = error_msg
             return False, error_msg
 
+    def _collect_context_sources(self, primary_text: str) -> list[str]:
+        """S4: sources actually used for this analysis — the primary document URL,
+        any registry instruments directly named in it, and whether related/parent
+        context was fetched at all."""
+        from instruments import get_instrument_registry
+
+        sources: list[str] = []
+        primary_url = self.compiled_bill.get("bill_text_url") or ""
+        if primary_url:
+            sources.append(f"primary:{primary_url}")
+        for inst in get_instrument_registry().find_mentions(primary_text):
+            sources.append(f"registry:{inst.id}")
+        if (self.compiled_bill.get("related_context") or "").strip():
+            sources.append("related_context")
+        return sources
+
     def summarize_bill_text(self, cached_analysis: Optional[dict] = None):
         decoded_text = self.compiled_bill.get("decoded_text")
         if not decoded_text:
             error_msg = "No decoded text available for summarization."
+            self.compiled_bill["error"] = error_msg
+            return False, error_msg
+
+        # Fail-closed guard (G1): never hand a too-short/bot-wall body to the LLM,
+        # regardless of which fetch path produced it. ``get_doc_text`` already
+        # catches the LegiScan case earlier; this is the backstop for every path.
+        if not is_usable_cached_text(decoded_text):
+            error_msg = "needs_text: decoded text too short to analyze"
+            self.compiled_bill["needs_text"] = True
             self.compiled_bill["error"] = error_msg
             return False, error_msg
 
@@ -457,6 +534,12 @@ class BillProcessor:
                     self.compiled_bill.get("related_context") or "",
                 )
                 self.compiled_bill.update(fields)
+                # S4: per-analysis provenance (commit SHA, prompt hash, model id, the
+                # context sources actually used). Not yet an Airtable column.
+                self.compiled_bill["analysis_provenance"] = build_analysis_provenance(
+                    model_id=getattr(self.llm_provider, "model", "") or "",
+                    context_sources=self._collect_context_sources(decoded_text),
+                )
 
             if "error" in self.compiled_bill:
                 del self.compiled_bill["error"]
@@ -523,6 +606,13 @@ class BillProcessor:
                 # than inheriting the processing date.
                 "Last Update": bill.get("status_date") or "",
                 "Validation Warnings": bill_info.get("validation_warnings", ""),
+                # G9: not an Airtable column yet (coerce_bill_fields drops unknown
+                # keys), kept here for Phase 1/2 eval tooling and for the day the
+                # "Implements" column is approved and added to BILL_FIELD_NAMES.
+                "Implements": bill_info.get("implements", "") or "",
+                # S4: same — not an Airtable column until "Analysis Provenance" is
+                # approved and added to BILL_FIELD_NAMES.
+                "Analysis Provenance": bill_info.get("analysis_provenance") or {},
             }
 
             self.compiled_bill["bill_data"] = bill_data

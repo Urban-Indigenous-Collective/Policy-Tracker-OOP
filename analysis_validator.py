@@ -204,6 +204,113 @@ def _should_warn_eval_expl_mismatch(adj, *, has_source: bool) -> bool:
     return not has_source
 
 
+def _instrument_is_grounded(name: str, cite: str, *texts: str) -> bool:
+    """S1 'do not invent' check: the instrument's name or cite must actually appear
+    (normalized, substring) in the primary or related text — not just plausible-sounding."""
+    haystacks = [normalize_for_match(t) for t in texts if t]
+    for needle in (name, cite):
+        candidate = normalize_for_match(needle or "")
+        if candidate and any(candidate in haystack for haystack in haystacks):
+            return True
+    return False
+
+
+def filter_invented_instruments(
+    analysis: BillAnalysis, source_text: str, related_text: str = ""
+) -> List[str]:
+    """Drop any authorizing_instruments entry not grounded in primary/related text.
+
+    S1: "Do not invent authorizing instruments absent from the provided text" is a
+    system-prompt instruction the LLM can still ignore; this is the enforcement.
+    """
+    warnings: List[str] = []
+    if not analysis.authorizing_instruments:
+        return warnings
+    kept = []
+    for inst in analysis.authorizing_instruments:
+        if _instrument_is_grounded(inst.name, inst.cite, source_text, related_text):
+            kept.append(inst)
+        else:
+            warnings.append(
+                f"authorizing_instruments: dropped invented instrument {inst.name!r} "
+                "(not found in primary or related text)"
+            )
+    analysis.authorizing_instruments = kept
+    return warnings
+
+
+def compute_parent_requirement_findings(
+    analysis: BillAnalysis,
+    source_text: str,
+    related_text: str = "",
+    *,
+    sources_searched: Optional[List[str]] = None,
+) -> List[str]:
+    """S2: for each grounded authorizing instrument with a *confirmed* registry
+    requirement quote, record whether evidence of meeting it was found in the child
+    document or related context.
+
+    Deterministic substring/fuzzy matching only — this is a Phase 0 scaffold, not the
+    LLM-driven compliance judgment Phase 3's independent re-derivation is meant to add.
+    A registry requirement whose ``quote`` is empty or still flagged ``verify_quote``
+    is skipped entirely: inventing a verbatim parent-law quote the registry itself
+    hasn't confirmed would violate the "do not invent" rule this whole mechanism
+    exists to enforce. Returns warnings; writes to ``analysis.parent_requirement_findings``.
+    """
+    from analysis_schema import ParentRequirementFinding
+    from instruments import get_instrument_registry
+
+    warnings: List[str] = []
+    if not analysis.authorizing_instruments:
+        return warnings
+
+    registry = get_instrument_registry()
+    by_label = {inst.short_label.strip().lower(): inst for inst in registry.all()}
+    searched = list(sources_searched or ["primary document text", "related context"])
+    combined_child_text = f"{source_text}\n{related_text}"
+
+    findings: List[ParentRequirementFinding] = []
+    seen: set[tuple[str, str]] = set()
+    for inst_ref in analysis.authorizing_instruments:
+        registry_inst = by_label.get(inst_ref.name.strip().lower())
+        if registry_inst is None:
+            continue
+        for requirement in registry_inst.requirements:
+            quote = (requirement.quote or "").strip()
+            if not quote or requirement.verify_quote:
+                continue
+            key = (registry_inst.id, quote)
+            if key in seen:
+                continue
+            seen.add(key)
+            if quote_in_source(quote, combined_child_text):
+                findings.append(
+                    ParentRequirementFinding(
+                        instrument=registry_inst.short_label,
+                        requirement_quote=quote,
+                        status="met",
+                        evidence_quote=quote,
+                        sources_searched=searched,
+                    )
+                )
+            else:
+                findings.append(
+                    ParentRequirementFinding(
+                        instrument=registry_inst.short_label,
+                        requirement_quote=quote,
+                        status="not_identified",
+                        evidence_quote="",
+                        sources_searched=searched,
+                    )
+                )
+                warnings.append(
+                    f"parent_requirement: {registry_inst.short_label} requirement not "
+                    "identified in this document or the provided context"
+                )
+    analysis.parent_requirement_findings = findings
+    return warnings
+
+
 def validate_bill_analysis(
     data: dict,
     source_text: str,
@@ -211,6 +318,7 @@ def validate_bill_analysis(
     apply_eval_expl_fixes: bool = False,
     record_name: str = "",
     record_url: str = "",
+    related_text: str = "",
 ) -> Tuple[BillAnalysis, List[str]]:
     warnings: List[str] = []
     try:
@@ -261,6 +369,7 @@ def validate_bill_analysis(
 
     warnings.extend(validate_categories(analysis.categories))
     warnings.extend(apply_mmiwr_gender_inclusive_fix(analysis, source_text))
+    warnings.extend(filter_invented_instruments(analysis, source_text, related_text))
 
     analysis.gender_inclusive_expl = normalize_expl_for_eval(
         analysis.gender_inclusive_eval, analysis.gender_inclusive_expl

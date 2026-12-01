@@ -18,6 +18,7 @@ data/*
 !data/indigenous_ethnicity_overrides.json
 !data/indigenous_ethnicity_enrichment.json
 !data/indigenous_wikipedia_title_aliases.json
+!data/instruments.json
 cache/
 .probe_tmp/
 *.log

@@ -78,7 +78,7 @@ Companion file: `docs/gold_lineage_labels_DRAFT.csv` (draft labels that a review
 
 | # | Item | Action |
 |---|---|---|
-| D1 | Rushika's 7 gold bills sit in Pending as AI drafts. | Apply her sheet values; set provenance `human-reviewed`; exclude from reanalysis. |
+| D1 | Rushika's 7 gold bills. | DONE 12/1: her sheet values applied to the 7 Pending rows (backup: `data/backups/pending-pre-rushika-apply-20261201.json`). Open: KS HB2649 Prevention = Somewhat in her sheet, but the Airtable field has no Somewhat option, so it still shows the old Yes. NM SJM2: she marked Gender = No, which conflicts with the new MMIWR (Women and Relatives = Yes) rubric. Decide which wins. |
 | D2 | `recK2wKEFWgQFfVNW` has no URL. | Find the source or reject it. |
 | D3 | Live has duplicate rows for the same URL (AK pilot project ×3; OK SB230 ×2; AK SB211 ×2; OR USAO report ×2, deliberate per law?) and 4 rows with no URL. Live rows feed context. | Review before Live becomes a context source. |
 | D4 | Questionable Live lineage labels: WI DOJ task force page = `EO13898`; ND governor proclamation = `E.O. 14053`. | Reviewer confirms or fixes; these must not seed the registry unverified. |
@@ -166,11 +166,13 @@ Family-anchored checking: once an exemplar is approved, compare each family memb
 - Before any write-back: diff each current Pending row against its `automated_baseline` entry. If a human changed any field, keep the human values and route the record to review.
 - Then write back with provenance `machine-draft`.
 
-### Phase 3 — Independent second pass (UIC server)
-- Use a different model family from the generator (not Qwen). These are public documents, no PHI, so a hosted frontier model is also acceptable as the checker if preferred. Decide before running.
-- **Independent re-derivation:** the second model produces its own evals, categories, document type and instruments without seeing pass 1. Compare.
-- **Strict claim-check:** split pass-1 summary/pros/cons into claims; each must be supported by primary text, registry text or a cited context source; otherwise it's flagged.
-- Run on the gold set too, for calibration.
+### Phase 3 — Dual-model scoring (UIC server, same overnight job)
+- Qwen3.6-27B writes the analysis (Phase 2). Then **both** models score every record independently:
+  - Qwen re-derives evals, categories, document type and instruments from the source, without seeing its own draft, and runs a strict claim-check on the draft.
+  - The job swaps the model to Gemma 3 27B (8-bit) and does the same.
+- Compare the two scorecards field by field. Every discrepancy is logged with both answers and the source span each relied on.
+- Run the identical process on the gold set. On gold, each discrepancy can be resolved against the human answer, which shows which model to trust per field. Recurring patterns (e.g. one model always over-calls gender-inclusive) become prompt or rule fixes for the next run.
+- Model swap is automated in the job: stop llama-server (Qwen), start it with the Gemma GGUF, health-check, run, swap back. Only one 27B model fits in 48 GB at a time.
 
 ### Phase 4 — Confidence score and gates
 Hard gates: a record that fails any of these is never auto-released.
@@ -184,15 +186,15 @@ Hard gates: a record that fails any of these is never auto-released.
 - Document type ≠ bill or resolution (one-time pass only: gold support for other types is ~10 examples). **Exception:** a member of a family whose exemplar is human-reviewed gold, where the family check in Phase 1b passes.
 - Any human edit detected in Phase 2.
 
-Soft score (for records passing the gates): weighted agreement + claim-check precision − warnings. Pick the threshold on gold where "approved without substantive edit" is highest. With 41 gold entries, zero errors still only bounds the error rate below ~7% at 95% confidence, so the threshold is a starting point, and Phase 5 checks it.
+Soft score (for records passing the gates): weighted agreement + claim-check precision − warnings. Pick the threshold on gold where "approved without substantive edit" is highest. With 41 gold entries, zero errors still only bounds the error rate below ~7% at 95% confidence, so set the threshold conservatively per document type and grow the gold set (Phase 1b) to tighten it.
 
-Expected: auto-release candidates come only from the ~175 bills/resolutions; all ~140 press releases, pages, plans, proclamations and EOs go to people.
+Expected first run: release candidates come from the ~175 bills/resolutions. Press releases, pages, plans, proclamations and EOs get their own threshold once Phase 1b adds 20–30 reviewed examples of those types; until then they go to people.
 
-### Phase 5 — One-time release and audit
-1. Write the bar down **before** looking: e.g. "≤2 substantive errors in a random 30."
-2. Release the passing tranche with provenance `auto-released` (excluded from context and gold).
-3. A reviewer audits a random 30 from the released set. If it fails the bar, pull the tranche back (keep the record ids from step 2) and raise the threshold.
-4. Everything else → human queue, lowest confidence first.
+### Phase 5 — Release
+- The overnight job writes `data/eval/release-<date>.md/.csv`: per-type gold test score, threshold used, and the release candidates with their scores and any discrepancies.
+- Austin approves the batch once in the morning (one go/no-go on the threshold, not record-by-record). The job then sets those records to Approved and the normal approval sync publishes them with provenance `auto-released`.
+- No post-release spot check. The held-out gold **test** split is the accuracy check, so it must never be used for tuning. Released records keep the `auto-released` tag so any one can be pulled later.
+- Everything below threshold or caught by a never-release rule goes to the human queue, lowest confidence first.
 
 ### Phase 6 — Steady state
 - New records: human review always. On approval, `automated_baseline` provides the before/after; append to the gold set automatically with provenance `human-reviewed`.
@@ -206,8 +208,8 @@ Expected: auto-release candidates come only from the ~175 bills/resolutions; all
 - [ ] Review the 49 records in `docs/gold_expansion_review_list.csv` (P2 now; P1 and P3 after Phase 0 reanalysis).
 - [ ] Confirm or correct `docs/gold_lineage_labels_DRAFT.csv` (~30–45 min), especially the rows marked VERIFY and the parent-requirement column for the ~10 implementation docs.
 - [ ] Confirm registry entries as they are drafted.
-- [ ] Choose the second-pass model (non-Qwen on the UIC server, or a hosted frontier model).
-- [ ] Set the Phase 5 audit bar.
+- [x] Second model: Gemma 3 27B (8-bit) on the UIC server. No hosted models (data sovereignty).
+- [ ] Approve the morning release batch (Phase 5).
 - [ ] Approve Airtable schema changes: `Implements`, `Analysis Provenance`, and storage for `parent_requirement_findings`.
 - [ ] Decide on D2–D4.
 

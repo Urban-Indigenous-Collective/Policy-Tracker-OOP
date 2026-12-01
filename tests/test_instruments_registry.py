@@ -1,0 +1,79 @@
+"""G4: the instrument registry (data/instruments.json) replaces the old 3-law
+hard-coded list — full alias/cite matching, no verb requirement, and parent chains
+(law -> EO -> initiative) resolved up to depth 2."""
+
+from instruments import InstrumentRegistry, relationship_for_mention
+
+
+def test_registry_loads_starting_set_all_unconfirmed():
+    registry = InstrumentRegistry()
+    assert len(registry) >= 20
+    assert all(inst.confirmed is False for inst in registry.all())
+
+
+def test_find_mentions_matches_bare_reference_no_verb():
+    registry = InstrumentRegistry()
+    found = registry.find_mentions("This bill's approach is consistent with Savanna's Act.")
+    assert any(inst.id == "savannas-act" for inst in found)
+
+
+def test_find_mentions_matches_curly_apostrophe_and_extra_whitespace():
+    registry = InstrumentRegistry()
+    text = "Implementing Ida’s   Law across the state."
+    found = registry.find_mentions(text)
+    assert any(inst.id == "ok-sb172-idas-law" for inst in found)
+
+
+def test_resolve_parents_follows_chain_to_depth_two():
+    registry = InstrumentRegistry()
+    sjm2 = registry.get("nm-sjm2-2024")
+    assert sjm2 is not None
+    parents = registry.resolve_parents(sjm2, max_depth=2)
+    parent_ids = {inst.id for inst in parents}
+    # depth 1: the EO that created the task force SJM2 proposes reviving
+    assert "nm-eo-2021-013-mmiwr-task-force" in parent_ids
+    # depth 2: that EO's own parent, the original 2019 task force law
+    assert "nm-hb278-2019-mmiw-task-force" in parent_ids
+
+
+def test_resolve_parents_depth_one_stops_before_grandparent():
+    registry = InstrumentRegistry()
+    sjm2 = registry.get("nm-sjm2-2024")
+    parents = registry.resolve_parents(sjm2, max_depth=1)
+    parent_ids = {inst.id for inst in parents}
+    assert "nm-eo-2021-013-mmiwr-task-force" in parent_ids
+    assert "nm-hb278-2019-mmiw-task-force" not in parent_ids
+
+
+def test_resolve_with_parents_dedupes_and_includes_mention_plus_chain():
+    registry = InstrumentRegistry()
+    text = "This memorial updates the work of the New Mexico EO 2021-013 task force."
+    resolved = registry.resolve_with_parents(text, max_depth=2)
+    ids = [inst.id for inst in resolved]
+    assert ids.count("nm-eo-2021-013-mmiwr-task-force") == 1
+    assert "nm-hb278-2019-mmiw-task-force" in ids
+
+
+def test_eo_14053_resolves_law_to_eo_chain():
+    # G4 (verified case): "no EO resolution, no chains (law -> EO -> initiative)".
+    registry = InstrumentRegistry()
+    eo = registry.get("eo-14053-mmip")
+    parents = registry.resolve_parents(eo, max_depth=2)
+    parent_ids = {inst.id for inst in parents}
+    assert "savannas-act" in parent_ids
+    assert "not-invisible-act-2020" in parent_ids
+
+
+def test_relationship_for_mention_labels_implements_vs_references():
+    text_implements = "This bill implements Ida's Law across state agencies."
+    text_bare = "This proclamation is consistent with Ida's Law."
+    assert relationship_for_mention(text_implements, "Ida's Law") == "implements"
+    assert relationship_for_mention(text_bare, "Ida's Law") == "references"
+
+
+def test_relationship_for_mention_labels_funds_and_amends():
+    assert (
+        relationship_for_mention("Appropriating funds to implement Ida's Law.", "Ida's Law")
+        in ("implements", "funds")
+    )
+    assert relationship_for_mention("An Act to amend Ida's Law.", "Ida's Law") == "amends"

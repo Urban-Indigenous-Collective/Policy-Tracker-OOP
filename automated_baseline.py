@@ -165,7 +165,7 @@ def record_pending_creation(
         fields = dict(created.get("fields") or sent_fields or {})
         if not fields:
             return None
-        from constants import PROMPT_VERSION
+        from bill_analyzer import PROMPT_VERSION
 
         now = datetime.now(timezone.utc)
         entry = _build_entry(

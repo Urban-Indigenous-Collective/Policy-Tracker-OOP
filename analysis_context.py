@@ -11,38 +11,45 @@ import re
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
-# Signals that the primary page already states its policy lineage.
+# Signals that the primary page already states its policy lineage. G3: deliberately
+# narrow to *specific* cites only — "task force|advisory council|response plan" used to
+# match generic phrases like "contact the task force", which made resource pages look
+# like they already had authority and skipped the parent-page fetch entirely.
 _AUTHORITY_RE = re.compile(
     r"\b("
     r"house bill|senate bill|h\.?b\.?\s*\d+|s\.?b\.?\s*\d+|"
     r"executive order|e\.?o\.?\s*\d+|"
     r"public law|p\.?l\.?\s*\d+|"
-    r"task force|taskforce|advisory council|response plan|"
-    r"28\s*c\.?f\.?r|u\.?s\.?c\.?"
+    r"\d+\s*c\.?f\.?r\.?|"
+    r"\d+\s*u\.?s\.?c\.?"
     r")\b",
     re.I,
 )
 
-# Curated MMIP named laws — grounded phrases only (do not invent statutes).
-_CURATED_NAMED_LAWS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("Ida's Law", re.compile(r"\bIda['']?s\s+Law\b", re.I)),
-    ("Savanna's Act", re.compile(r"\bSavanna['']?s\s+Act\b", re.I)),
-    ("Not Invisible Act", re.compile(r"\bNot\s+Invisible\s+Act\b", re.I)),
-)
+# G2: press-release listing pages (justice.gov/usao-xx/pr/, /news/, /press/, /media/)
+# whose "parent" directory is just a feed of unrelated headlines, not program context.
+_PRESS_RELEASE_PATH_RE = re.compile(r"/(?:pr|press|news|media)(?:/|$)", re.I)
 
-_IMPL_OR_TRAILER_RE = re.compile(
-    r"\b("
-    r"implement(?:s|ing|ation)?|"
-    r"amend(?:s|ing|ment)?|"
-    r"appropriat(?:e|es|ed|ing|ion)|"
-    r"pursuant\s+to|"
-    r"as\s+(?:provided|established|created)\s+(?:in|by|under)|"
-    r"in\s+accordance\s+with|"
-    r"carry(?:ing)?\s+out|"
-    r"fund(?:s|ing)?\s+(?:for|to)\b"
-    r")\b",
-    re.I,
-)
+
+def is_press_release_url(url: str) -> bool:
+    """True when the URL path looks like a press-release listing, not a program page."""
+    parsed = urlparse((url or "").strip())
+    return bool(_PRESS_RELEASE_PATH_RE.search(parsed.path or ""))
+
+
+def _looks_like_listing_page(text: str) -> bool:
+    """True when fetched "parent" text is mostly a feed of short headline links.
+
+    G2: an ancestor directory page (or a press listing that slipped past
+    ``is_press_release_url``) often extracts as a long run of short headline lines
+    with no prose — that is not usable program context and must be dropped rather
+    than fed to the LLM as the authorizing program description.
+    """
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    if len(lines) < 8:
+        return False
+    short = sum(1 for ln in lines if len(ln) < 120)
+    return (short / len(lines)) > 0.8
 
 _LEGISCAN_STATE_RE = re.compile(
     r"legiscan\.com/([A-Z]{2})/bill/",
@@ -66,6 +73,10 @@ def parent_program_urls(url: str, *, max_ancestors: int = 2) -> list[str]:
     parsed = urlparse((url or "").strip())
     if not parsed.scheme or not parsed.netloc:
         return []
+    if is_press_release_url(url):
+        # G2: ancestors of a press release are headline listing pages
+        # ("/usao-xx/pr/", "/usao-xx/"), never program context.
+        return []
     parts = [p for p in parsed.path.split("/") if p]
     if len(parts) < 2:
         return []
@@ -87,22 +98,45 @@ def needs_related_program_context(primary_text: str) -> bool:
     return not bool(_AUTHORITY_RE.search(text))
 
 
+def extract_named_instruments(text: str) -> list:
+    """Registry instruments (``instruments.Instrument``) named in ``text``, plus their
+    resolved parents up to depth 2 (G4: law -> EO -> initiative chains), by alias/cite —
+    no implement/amend/fund verb required to be named here."""
+    from instruments import get_instrument_registry
+
+    blob = (text or "").strip()
+    if not blob:
+        return []
+    return get_instrument_registry().resolve_with_parents(blob)
+
+
 def extract_named_laws(text: str) -> list[str]:
-    """Return curated named-law labels found in text (stable order, deduped)."""
-    blob = text or ""
-    found: list[str] = []
-    for label, pattern in _CURATED_NAMED_LAWS:
-        if pattern.search(blob) and label not in found:
-            found.append(label)
-    return found
+    """Registry instrument short labels found in text (stable order, deduped).
+
+    G4: previously backed by a 3-law hard-coded list; now backed by the full
+    ``data/instruments.json`` registry. Direct mentions only (no parent expansion) —
+    use ``extract_named_instruments`` for the parent chain.
+    """
+    from instruments import get_instrument_registry
+
+    blob = (text or "").strip()
+    if not blob:
+        return []
+    return [inst.short_label for inst in get_instrument_registry().find_mentions(blob)]
 
 
 def needs_named_law_context(primary_text: str) -> bool:
-    """True when text names a curated prior law in an implement/amend/fund trailer sense."""
+    """True whenever a registry instrument is named in the text.
+
+    G4: no verb requirement — "Consistent with Savanna's Act" (a bare reference, no
+    implement/amend/fund verb) now triggers context lookup too; the relationship is
+    only *labeled* based on nearby verbs (see ``instruments.relationship_for_mention``),
+    never used to gate whether context gets fetched at all.
+    """
     text = (primary_text or "").strip()
-    if not text or not extract_named_laws(text):
+    if not text:
         return False
-    return bool(_IMPL_OR_TRAILER_RE.search(text))
+    return bool(extract_named_laws(text))
 
 
 def state_from_bill_url(url: str) -> str | None:

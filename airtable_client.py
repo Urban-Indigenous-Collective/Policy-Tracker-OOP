@@ -137,32 +137,44 @@ class AirtableClient:
         *,
         state: str | None = None,
     ) -> list[dict]:
-        """Find Live + Pending rows whose Name or Summary mentions a named law."""
+        """Find Live rows whose Name or Summary mentions a named law.
+
+        G6: Pending rows are never searched here. Reading an unreviewed AI draft's
+        summary back in as if it were the authoritative text of the law it merely
+        mentions was the poisoning loop this fixes — only the (human-reviewed) Live
+        table is queried.
+
+        G5: when ``state`` is given, also match ``National``/``US`` rows so a state
+        bill citing a federal law (e.g. a state bill citing Savanna's Act) still finds
+        the national record instead of being filtered out by its own state code.
+        """
         name = (law_name or "").strip()
         if not name:
             return []
         escaped = _escape_formula_value(name)
         name_sum = f"OR(FIND('{escaped}', {{Name}}&''), FIND('{escaped}', {{Summary}}&''))"
         state_code = (state or "").strip().upper()
-        formula = (
-            f"AND({{State}}='{_escape_formula_value(state_code)}', {name_sum})"
-            if state_code
-            else name_sum
-        )
+        if state_code:
+            state_values = sorted({state_code, "NATIONAL", "US"})
+            state_or = "OR(" + ", ".join(
+                f"{{State}}='{_escape_formula_value(v)}'" for v in state_values
+            ) + ")"
+            formula = f"AND({state_or}, {name_sum})"
+        else:
+            formula = name_sum
+        try:
+            rows = self.live_table.all(formula=formula)
+        except Exception as exc:
+            logger.warning("Airtable find_by_named_law failed for %s: %s", name, exc)
+            return []
         out: list[dict] = []
         seen: set[str] = set()
-        for table in (self.live_table, self.pending_table):
-            try:
-                rows = table.all(formula=formula)
-            except Exception as exc:
-                logger.warning("Airtable find_by_named_law failed for %s: %s", name, exc)
+        for row in rows:
+            rid = row.get("id") or ""
+            if rid in seen:
                 continue
-            for row in rows:
-                rid = row.get("id") or ""
-                if rid in seen:
-                    continue
-                seen.add(rid)
-                out.append(row)
+            seen.add(rid)
+            out.append(row)
         return out
 
     # --- CRUD ---
