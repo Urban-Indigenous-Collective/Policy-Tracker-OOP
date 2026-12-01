@@ -25,6 +25,14 @@ SWAPPED=0
 mkdir -p "$OUT" "$BASE/logs"
 exec >>"$LOG" 2>&1
 
+# `docker run --env-file` keeps surrounding quotes (compose strips them), which turns
+# AIRTABLE_TABLE="Main v3" into a table literally named "Main v3" (403). Strip them.
+ENV_FILE="$BASE/eval.env"
+umask 077
+sed -E "s/^([A-Za-z_][A-Za-z0-9_]*)=\"(.*)\"$/\1=\2/; s/^([A-Za-z_][A-Za-z0-9_]*)='(.*)'$/\1=\2/" \
+  /opt/policy-tracker/.env > "$ENV_FILE"
+umask 022
+
 log() { echo "$(date '+%F %T') $*"; }
 
 slack() {
@@ -37,7 +45,7 @@ slack() {
 
 stage() {
   docker run --rm --name "pt-eval-$1-$$" \
-    --env-file /opt/policy-tracker/.env \
+    --env-file "$ENV_FILE" \
     --add-host host.docker.internal:host-gateway \
     -e GIT_COMMIT_SHA="$SHA" \
     -e INSTRUMENTS_REGISTRY_PATH=/app/registry/instruments.json \
