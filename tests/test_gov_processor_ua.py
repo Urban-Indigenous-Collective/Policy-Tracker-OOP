@@ -53,3 +53,75 @@ def test_justice_gov_uses_browser_gated_fetch_not_plain_requests():
     assert "Missing and Murdered" in text
     fetch.assert_called_once()
     get.assert_not_called()
+
+
+def _processor_for_fallback():
+    doc = MagicMock()
+    doc.strip_html_tags.side_effect = lambda raw: raw.decode() if isinstance(raw, bytes) else raw
+    processor = GovProcessor(doc, indigenous_db=MagicMock())
+    processor.federal_register_api = MagicMock()
+    processor.federal_register_api.is_federal_register_url.return_value = False
+    return processor
+
+
+def _response(status, body=b"<html>blocked</html>"):
+    response = MagicMock()
+    response.status_code = status
+    response.headers = {"Content-Type": "text/html"}
+    response.content = body
+    return response
+
+
+def test_waf_block_falls_back_to_headless_browser():
+    # nysenate.gov (Cloudflare 403) and leg.colorado.gov (Heroku 406) refuse plain HTTP.
+    processor = _processor_for_fallback()
+    rendered = "<html>NY State Senate Bill 2023-S4266A task force on missing women</html>"
+    for status in (403, 406):
+        with patch("gov_processor.requests.get", return_value=_response(status)), patch(
+            "gov_processor.fetch_html_via_browser", return_value=rendered
+        ) as browser:
+            text, err = processor.get_gov_document_text("https://www.nysenate.gov/legislation/bills/2023/S4266/amendment/A")
+        assert err is None
+        assert "S4266A" in text
+        browser.assert_called_once()
+
+
+def test_missing_page_does_not_try_browser():
+    processor = _processor_for_fallback()
+    with patch("gov_processor.requests.get", return_value=_response(404)), patch(
+        "gov_processor.fetch_html_via_browser"
+    ) as browser:
+        text, err = processor.get_gov_document_text("https://leg.colorado.gov/bills/nope")
+    assert text is None and "HTTP 404" in err
+    browser.assert_not_called()
+
+
+def test_blocked_pdf_does_not_try_browser():
+    processor = _processor_for_fallback()
+    with patch("gov_processor.requests.get", return_value=_response(403)), patch(
+        "gov_processor.fetch_html_via_browser"
+    ) as browser:
+        text, err = processor.get_gov_document_text("https://example.gov/plan.pdf")
+    assert text is None
+    browser.assert_not_called()
+
+
+def test_browser_also_blocked_is_an_error():
+    processor = _processor_for_fallback()
+    wall = "<html><title>Access Denied</title>errors.edgesuite.net</html>"
+    with patch("gov_processor.requests.get", return_value=_response(403)), patch(
+        "gov_processor.fetch_html_via_browser", return_value=wall
+    ):
+        text, err = processor.get_gov_document_text("https://www.nysenate.gov/x")
+    assert text is None and "headless browser was blocked too" in err
+
+
+def test_bot_wall_with_200_falls_back_to_browser():
+    processor = _processor_for_fallback()
+    wall = b"<html><head><meta http-equiv='refresh' content='0;url=?bm-verify=abc'></head></html>"
+    with patch("gov_processor.requests.get", return_value=_response(200, wall)), patch(
+        "gov_processor.fetch_html_via_browser", return_value="<html>real page text about MMIP</html>"
+    ) as browser:
+        text, err = processor.get_gov_document_text("https://www.michigan.gov/ag/mmip")
+    assert err is None and "real page text" in text
+    browser.assert_called_once()

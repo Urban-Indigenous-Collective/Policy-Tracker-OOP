@@ -597,6 +597,16 @@ def fetch_justice_gov_content(
     return b"", content_hash, content_type
 
 
+def fetch_html_via_browser(url: str, user_agent: str = "") -> str:
+    """Render one page in headless Chromium (any host); '' when the render fails."""
+    try:
+        html, _ = _fetch_justice_gov_via_browser(url, user_agent or BROWSER_UA)
+    except Exception as exc:  # noqa: BLE001 - a failed render is just a failed fetch
+        logger.warning("Browser render failed for %s: %s", url, exc)
+        return ""
+    return html or ""
+
+
 def _fetch_justice_gov_via_browser(
     url: str,
     user_agent: str,

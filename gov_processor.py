@@ -6,6 +6,7 @@ from discovery.fetchers import (
     BROWSER_UA,
     HttpFetcher,
     extract_document_text,
+    fetch_html_via_browser,
     fetch_justice_gov_content,
     is_browser_gated_url,
 )
@@ -84,17 +85,30 @@ class GovProcessor:
                 allow_redirects=True,
             )
             print(f"Response status code: {response.status_code}")
-            if response.status_code != 200:
-                error_msg = f"Failed to retrieve .gov URL: HTTP {response.status_code}"
-                print(error_msg)
-                return None, error_msg
-
             content_type = response.headers.get("Content-Type", "")
             raw = response.content
-            if looks_like_bot_wall(raw.decode("utf-8", errors="replace")):
-                error_msg = f"Failed to retrieve .gov URL: bot wall HTML (HTTP {response.status_code})"
-                print(error_msg)
-                return None, error_msg
+            blocked = response.status_code != 200 or looks_like_bot_wall(
+                raw.decode("utf-8", errors="replace")
+            )
+            if blocked:
+                lowered = url.lower().split("#")[0]
+                if response.status_code in (404, 410) or lowered.endswith(".pdf") or ".pdf?" in lowered:
+                    error_msg = f"Failed to retrieve .gov URL: HTTP {response.status_code}"
+                    print(error_msg)
+                    return None, error_msg
+                # WAFs (Cloudflare on nysenate.gov, Heroku 406 on leg.colorado.gov)
+                # refuse plain HTTP but serve a real browser; retry headless.
+                print(f"HTTP {response.status_code} or bot wall; retrying in headless browser.")
+                html = fetch_html_via_browser(url, BROWSER_UA)
+                if not html or looks_like_bot_wall(html):
+                    error_msg = (
+                        f"Failed to retrieve .gov URL: HTTP {response.status_code}, "
+                        "and the headless browser was blocked too"
+                    )
+                    print(error_msg)
+                    return None, error_msg
+                raw = html.encode("utf-8", errors="replace")
+                content_type = "text/html"
 
             if "text/html" in content_type:
                 print("Processing HTML content.")
