@@ -534,6 +534,14 @@ class BillProcessor:
                     self.compiled_bill.get("related_context") or "",
                 )
                 self.compiled_bill.update(fields)
+                # For LegiScan records the type is known from LegiScan itself; never
+                # leave it to the model (it labeled an enacted MN bill "other").
+                if self.compiled_bill.get("bill_id"):
+                    from legiscan_processor import legiscan_document_type
+
+                    known = legiscan_document_type(self.compiled_bill.get("bill") or {})
+                    if known:
+                        self.compiled_bill["document_type"] = known
                 # S4: per-analysis provenance (commit SHA, prompt hash, model id, the
                 # context sources actually used). Not yet an Airtable column.
                 self.compiled_bill["analysis_provenance"] = build_analysis_provenance(

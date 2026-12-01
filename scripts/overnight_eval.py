@@ -213,9 +213,11 @@ def cmd_score(args) -> int:
         try:
             user, cut1 = ep.build_rederive_user(primary, related, primary_limit=args.primary_limit)
             raw = _complete(provider, ep.REDERIVE_SYSTEM, user, ep.REDERIVE_SCHEMA)
+            row["rederive_raw"] = raw
             row["rederive"] = ep.parse_rederive(raw, source)
             user, cut2 = ep.build_claimcheck_user(s, primary, related, primary_limit=args.primary_limit)
             raw = _complete(provider, ep.CLAIMCHECK_SYSTEM, user, ep.CLAIMCHECK_SCHEMA)
+            row["claimcheck_raw"] = raw
             row["claimcheck"] = ep.parse_claimcheck(raw, source)
             row["truncated"] = cut1 or cut2
             row["status"] = "ok"

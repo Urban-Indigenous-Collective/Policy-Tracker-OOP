@@ -25,6 +25,26 @@ def normalize_bill_number(bill_number: str) -> str:
     return compact
 
 
+_RESOLUTION_NUMBER_RE = re.compile(r"^(?:[HSA]|L)?[JC]?[RM]\d", re.I)
+_RESOLUTION_BILL_TYPES = {"R", "JR", "CR", "M", "JM", "CM", "JRCA", "CA", "SR", "HR"}
+
+
+def legiscan_document_type(bill: dict) -> str | None:
+    """'bill' or 'resolution' from LegiScan's own data (bill_type, else the number prefix).
+
+    Resolutions and memorials (HR, SJR, HCR, SJM, NE LR...) are 'resolution'.
+    """
+    if not isinstance(bill, dict):
+        return None
+    bill_type = str(bill.get("bill_type") or "").strip().upper()
+    if bill_type:
+        return "resolution" if bill_type in _RESOLUTION_BILL_TYPES else "bill"
+    number = re.sub(r"[^A-Z0-9]", "", str(bill.get("bill_number") or "").upper())
+    if not number:
+        return None
+    return "resolution" if _RESOLUTION_NUMBER_RE.match(number) else "bill"
+
+
 def parse_legiscan_bill_url(url: str) -> tuple[str, str, int] | None:
     match = _BILL_URL_RE.search(url or "")
     if not match:

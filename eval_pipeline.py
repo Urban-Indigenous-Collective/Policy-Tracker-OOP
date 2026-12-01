@@ -393,8 +393,6 @@ def build_claimcheck_user(staged: dict[str, Any], primary: str, related: str, *,
 
 
 def parse_rederive(raw: dict[str, Any], source: str) -> dict[str, Any]:
-    from analysis_validator import quote_in_source
-
     out: dict[str, Any] = {}
     for key in EVAL_FIELDS:
         cell = raw.get(key) if isinstance(raw, dict) else None
@@ -405,7 +403,7 @@ def parse_rederive(raw: dict[str, Any], source: str) -> dict[str, Any]:
         out[key] = {
             "answer": normalize_answer(answer),
             "evidence": evidence,
-            "evidence_anchored": bool(evidence) and quote_in_source(evidence, source),
+            "evidence_anchored": evidence_anchored(evidence, source),
         }
     cats = raw.get("categories") if isinstance(raw, dict) else []
     out["categories"] = [str(c).strip() for c in cats or [] if str(c).strip()] if isinstance(cats, list) else []
@@ -417,26 +415,40 @@ def parse_rederive(raw: dict[str, Any], source: str) -> dict[str, Any]:
     return out
 
 
-def parse_claimcheck(raw: dict[str, Any], source: str) -> dict[str, Any]:
+_ABSENCE = re.compile(r"\b(does not|do not|doesn't|no |not |lacks?|without|absent|nor)\b", re.I)
+
+
+def evidence_anchored(evidence: str, source: str) -> bool:
+    """Evidence often stitches several quotes with '...'; every fragment must be in the source."""
     from analysis_validator import quote_in_source
 
+    fragments = [f.strip(" .;,\"'") for f in re.split(r"\s*(?:\.\.\.|…)\s*", evidence or "")]
+    fragments = [f for f in fragments if len(f) >= 12]
+    return bool(fragments) and all(quote_in_source(f, source) for f in fragments)
+
+
+def parse_claimcheck(raw: dict[str, Any], source: str) -> dict[str, Any]:
     claims = []
     for c in (raw or {}).get("claims") or []:
         if not isinstance(c, dict):
             continue
-        verdict = str(c.get("verdict") or "").strip().lower()
-        if verdict not in ("supported", "unsupported", "contradicted"):
-            verdict = "unsupported"
+        model_verdict = str(c.get("verdict") or "").strip().lower()
+        verdict = model_verdict if model_verdict in ("supported", "unsupported", "contradicted") else "unsupported"
         evidence = str(c.get("evidence") or "")
-        anchored = bool(evidence) and quote_in_source(evidence, source)
-        # A "supported" verdict whose evidence is not actually in the source is not support.
-        if verdict == "supported" and not anchored:
+        claim = str(c.get("claim") or "")
+        anchored = evidence_anchored(evidence, source)
+        absence = bool(_ABSENCE.search(claim)) and not evidence.strip()
+        # "Supported" needs evidence that is really in the source — except a claim that
+        # something is absent, which has nothing to quote.
+        if verdict == "supported" and not anchored and not absence:
             verdict = "unsupported"
         claims.append(
             {
                 "where": str(c.get("where") or ""),
-                "claim": str(c.get("claim") or ""),
+                "claim": claim,
+                "model_verdict": model_verdict,
                 "verdict": verdict,
+                "absence_claim": absence,
                 "evidence": evidence,
                 "evidence_anchored": anchored,
             }

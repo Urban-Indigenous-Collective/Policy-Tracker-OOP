@@ -230,3 +230,33 @@ def test_report_and_slack_message(tmp_path, monkeypatch):
     assert "A bill" in text
     assert "bill: threshold 0.90" in text
     assert "resolution: not releasing" in text
+
+
+def test_claimcheck_accepts_stitched_evidence_and_absence_claims():
+    source = "Session of 2020 SENATE BILL No. 455. Be it enacted by the Legislature of the State of Kansas."
+    parsed = ep.parse_claimcheck(
+        {
+            "claims": [
+                {"claim": "SB 455 is a Kansas bill", "verdict": "supported",
+                 "evidence": "Session of 2020 SENATE BILL No. 455 ... Be it enacted by the Legislature of the State of Kansas"},
+                {"claim": "The bill does not require consultation with tribes", "verdict": "supported", "evidence": ""},
+                {"claim": "It creates a $2M fund", "verdict": "supported", "evidence": ""},
+            ]
+        },
+        source,
+    )
+    verdicts = [c["verdict"] for c in parsed["claims"]]
+    assert verdicts == ["supported", "supported", "unsupported"]
+    assert parsed["claims"][2]["model_verdict"] == "supported"
+
+
+def test_legiscan_document_type():
+    from legiscan_processor import legiscan_document_type
+
+    assert legiscan_document_type({"bill_type": "B", "bill_number": "HR10"}) == "bill"
+    assert legiscan_document_type({"bill_type": "JR"}) == "resolution"
+    for number, expected in [("HCR033", "resolution"), ("SJM2", "resolution"), ("HR10", "resolution"),
+                             ("ACR19", "resolution"), ("SF2208", "bill"), ("LB328", "bill"),
+                             ("S4266A", "bill"), ("HB05409", "bill"), ("SR37", "resolution")]:
+        assert legiscan_document_type({"bill_number": number}) == expected, number
+    assert legiscan_document_type({}) is None
