@@ -1,5 +1,5 @@
 import re
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from analysis_schema import (
     BillAnalysis,
@@ -19,6 +19,93 @@ PREAMBLE_PATTERNS = [
 ]
 
 
+_HEADING_KEYWORD = re.compile(
+    r"^(objective|goal|strategy|section|article|part|chapter|title|appendix|subcommittee)"
+    r"\s+[\w.\-]+\b",
+    re.IGNORECASE,
+)
+_ENUM_PREFIX = re.compile(r"^\(?[0-9a-z]{1,3}(?:[.)]\s*\d*\)?)?[.)]?\s+", re.IGNORECASE)
+_SMALL_WORDS = {"a", "an", "and", "as", "at", "by", "for", "in", "of", "on", "or", "the", "to", "with"}
+_MAX_ADDED_CONTENT_TOKENS = 6
+
+
+def collapse_whitespace(text: str) -> str:
+    """Join PDF-wrapped lines inside one list item; numbered lists use \\n as the separator."""
+    return re.sub(r"\s+", " ", text or "").strip()
+
+
+def is_heading_only(text: str) -> bool:
+    """True for section/objective headings captured as if they were quotes."""
+    flat = collapse_whitespace(text)
+    if not flat or flat[-1] in ".;:!?":
+        return False
+    words = flat.split()
+    if len(words) > 20:
+        return False
+    if _HEADING_KEYWORD.match(flat):
+        return True
+    content = [w for w in words if w.lower().strip(",") not in _SMALL_WORDS and w[:1].isalpha()]
+    if len(content) < 3:
+        return False
+    titled = sum(1 for w in content if w[:1].isupper())
+    return titled / len(content) >= 0.85
+
+
+def _stem_tokens(text: str) -> set:
+    body = _ENUM_PREFIX.sub("", normalize_for_match(text))
+    tokens = set()
+    for tok in re.findall(r"[a-z0-9]+", body):
+        for suffix in ("ing", "es", "s", "e"):
+            if len(tok) > 4 and tok.endswith(suffix):
+                tok = tok[: -len(suffix)]
+                break
+        tokens.add(tok)
+    return tokens
+
+
+def _is_near_duplicate(a: str, b: str) -> bool:
+    na, nb = normalize_for_match(a), normalize_for_match(b)
+    if na == nb or na in nb or nb in na:
+        return True
+    ta, tb = _stem_tokens(a), _stem_tokens(b)
+    if not ta or not tb:
+        return False
+    short, long_ = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
+    if len(short & long_) / len(short) < 0.85:
+        return False
+    # Same core text; it's only a duplicate if the longer item adds little new
+    # content (a restated recommendation), not a rationale or elaboration.
+    added = {t for t in long_ - short if t not in _SMALL_WORDS and len(t) > 2}
+    return len(added) <= _MAX_ADDED_CONTENT_TOKENS
+
+
+def clean_quote_list(quotes: List[str]) -> Tuple[List[str], List[str]]:
+    """Collapse wrapped lines, drop heading-only items and near-duplicates.
+
+    Returns (cleaned, notes). Earlier items win, except an exact-containment
+    duplicate keeps the longer text so no quoted content is lost.
+    """
+    cleaned: List[str] = []
+    notes: List[str] = []
+    for quote in quotes or []:
+        flat = collapse_whitespace(quote)
+        if not flat:
+            continue
+        if is_heading_only(flat):
+            notes.append(f"dropped heading {flat[:60]!r}")
+            continue
+        dup_index = next((i for i, kept in enumerate(cleaned) if _is_near_duplicate(kept, flat)), None)
+        if dup_index is not None:
+            kept = cleaned[dup_index]
+            nk, nf = normalize_for_match(kept), normalize_for_match(flat)
+            if nk in nf and len(nf) > len(nk):
+                cleaned[dup_index] = flat
+            notes.append(f"dropped duplicate {flat[:60]!r}")
+            continue
+        cleaned.append(flat)
+    return cleaned, notes
+
+
 def strip_preamble(text: str) -> str:
     cleaned = text.strip()
     for pattern in PREAMBLE_PATTERNS:
@@ -32,6 +119,25 @@ def normalize_expl_for_eval(eval_value: EvalAnswer, expl: str) -> str:
     if eval_value == EvalAnswer.SOMEWHAT and not expl.strip():
         return "Somewhat"
     return strip_preamble(expl).strip()
+
+
+_MMIWR_GENDER_EXPL = (
+    "Uses Missing and Murdered Indigenous Women and Relatives (MMIWR) framing — "
+    "'Women and Relatives' is treated as gender-inclusive language (not women-only)."
+)
+
+
+def apply_mmiwr_gender_inclusive_fix(analysis: BillAnalysis, *texts: str) -> List[str]:
+    """Upgrade gender_inclusive to Yes when MMIWR / Women and Relatives appears."""
+    from analysis_context import has_mmiwr_gender_inclusive_framing
+
+    if analysis.gender_inclusive_eval == EvalAnswer.YES:
+        return []
+    if not has_mmiwr_gender_inclusive_framing(*texts):
+        return []
+    analysis.gender_inclusive_eval = EvalAnswer.YES
+    analysis.gender_inclusive_expl = _MMIWR_GENDER_EXPL
+    return ["gender_inclusive: upgraded to Yes for MMIWR / Women and Relatives framing"]
 
 
 def quote_in_source(quote: str, source_text: str) -> bool:
@@ -116,6 +222,9 @@ def validate_bill_analysis(
     mech_adj = None
     prev_adj = None
 
+    analysis.mechanisms_expl, _ = clean_quote_list(analysis.mechanisms_expl)
+    analysis.prevention_efforts_expl, _ = clean_quote_list(analysis.prevention_efforts_expl)
+
     if has_source:
         warnings.extend(_repair_eval_quotes(analysis, source_text))
 
@@ -132,6 +241,9 @@ def validate_bill_analysis(
         if apply_eval_expl_fixes and adj.has_contradiction:
             fixes = apply_safe_fixes(analysis, adj)
             warnings.extend(f"eval_expl_fix: {f}" for f in fixes)
+            if any("flipped eval to Yes" in f for f in fixes):
+                # Newly-Yes fields skipped quote anchoring above; anchor them now.
+                warnings.extend(_repair_eval_quotes(analysis, source_text))
 
     if analysis.mechanisms_eval == EvalAnswer.YES:
         warnings.extend(validate_quotes(analysis.mechanisms_expl, source_text, "mechanisms_expl"))
@@ -148,6 +260,7 @@ def validate_bill_analysis(
         warnings.append("prevention_efforts_expl provided but prevention_efforts_eval is not Yes")
 
     warnings.extend(validate_categories(analysis.categories))
+    warnings.extend(apply_mmiwr_gender_inclusive_fix(analysis, source_text))
 
     analysis.gender_inclusive_expl = normalize_expl_for_eval(
         analysis.gender_inclusive_eval, analysis.gender_inclusive_expl
@@ -190,13 +303,93 @@ def validate_pros_cons(data: dict) -> Tuple[ProsConsResult, List[str]]:
         return None, [f"Pros/cons schema validation failed: {exc}"]
 
 
+# --- Narrative vs. eval consistency -------------------------------------------
+# Pros/cons and the summary are generated separately from the Yes/No evals and can
+# contradict them (e.g. a con saying "not gender-inclusive" while the eval is Yes).
+# These checks only warn: they can't tell which side is wrong, so a reviewer decides.
+
+_NEGATION = re.compile(
+    r"\b(not|no|lacks?|lacking|lack of|without|absence of|fails? to|does not|doesn't|"
+    r"overlook\w*|insufficient|limited)\b",
+    re.IGNORECASE,
+)
+_NEGATION_WINDOW = 60
+
+_CLAIM_PATTERNS = {
+    "gender_inclusive": (
+        "Gender Inclusive Language?",
+        "gender-inclusive",
+        re.compile(r"\bgender[- ]inclusive\b", re.IGNORECASE),
+    ),
+    "centering_indigenous_voices": (
+        "Centering of Indigenous Voices?",
+        "centering Indigenous voices",
+        re.compile(
+            r"\bcent(?:er|re)(?:s|ing|ed)?\b[^.]{0,40}\b(?:indigenous|native|tribal)\b[^.]{0,20}\bvoices?\b"
+            r"|\b(?:indigenous|native)[- ]led\b",
+            re.IGNORECASE,
+        ),
+    ),
+    "survivor_relative_input": (
+        "Level of Survivor / Relative Input?",
+        "survivor/relative input",
+        re.compile(
+            r"\b(?:survivors?|famil(?:y|ies)|relatives)\b[^.]{0,30}\b(?:input|perspectives?|lived experience|testimon\w*)\b"
+            r"|\b(?:input|consult\w*|guided by|listen\w* to|testimon\w* from)\b[^.]{0,30}\b(?:survivors?|famil(?:y|ies)|relatives)\b"
+            r"|\binclud\w*\s+(?:[\w,]+\s+){0,5}?(?:survivors?|famil(?:y|ies)|relatives)\b[^.]{0,40}\b(?:in|on)\s+(?:the\s+)?"
+            r"(?:task force|committee|council|working group|board|subcommittees?)\b",
+            re.IGNORECASE,
+        ),
+    ),
+}
+
+
+def _sentences(text: str) -> List[str]:
+    return [part.strip() for part in re.split(r"(?<=[.!?])\s+", text or "") if part.strip()]
+
+
+def _claim_polarity(sentence: str, pattern: re.Pattern) -> Optional[bool]:
+    """True = claims present, False = claims absent, None = no claim."""
+    match = pattern.search(sentence)
+    if not match:
+        return None
+    window = sentence[max(0, match.start() - _NEGATION_WINDOW) : match.end()]
+    return not _NEGATION.search(window)
+
+
+def find_narrative_conflicts(analysis: BillAnalysis, pros_cons: ProsConsResult) -> List[str]:
+    sources = [("Summary", s) for s in _sentences(analysis.summary)]
+    sources += [(f"UIC Pros #{i + 1}", t) for i, t in enumerate(pros_cons.uic_pros)]
+    sources += [(f"UIC Cons #{i + 1}", t) for i, t in enumerate(pros_cons.uic_cons)]
+
+    warnings: List[str] = []
+    for attr, (field_label, claim_label, pattern) in _CLAIM_PATTERNS.items():
+        eval_value = getattr(analysis, f"{attr}_eval")
+        if eval_value == EvalAnswer.SOMEWHAT:
+            continue
+        for where, text in sources:
+            polarity = _claim_polarity(text, pattern)
+            if polarity is None:
+                continue
+            if polarity and eval_value == EvalAnswer.NO:
+                warnings.append(
+                    f"narrative_conflict: {where} claims {claim_label}, but {field_label} is No"
+                )
+            elif not polarity and eval_value == EvalAnswer.YES:
+                warnings.append(
+                    f"narrative_conflict: {where} says not {claim_label}, but {field_label} is Yes"
+                )
+    return warnings
+
+
 def format_numbered_list(items: List[str]) -> str:
     if not items:
         return ""
     from document_processor import clean_extracted_legislative_text
 
     cleaned = [
-        strip_list_numbering(clean_extracted_legislative_text(item)) for item in items
+        strip_list_numbering(collapse_whitespace(clean_extracted_legislative_text(item)))
+        for item in items
     ]
     cleaned = [item for item in cleaned if item]
     return "\n".join(f"{i + 1}. {item}" for i, item in enumerate(cleaned))

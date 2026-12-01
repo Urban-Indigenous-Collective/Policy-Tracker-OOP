@@ -14,7 +14,7 @@ The nightly pipeline in `scheduler.py` runs discovery, then status refresh, then
 
 - **Discovery** loads Main v3 and Pending once per run into `AirtableDuplicateIndex` and dedupes candidates in memory. It no longer queries Airtable per candidate.
 - **Status refresh** reads all of Pending and Main v3, then updates changed rows. LegiScan `getBill` is only called when the masterlist change hash differs, and responses are cached in `data/legiscan_api_cache.db` keyed by `bill_id` and change hash.
-- **Approval sync** does a duplicate check, a create, an optional verify (`APPROVAL_SYNC_VERIFY_WRITES`), and a delete per moved record. It holds `data/approval_sync.lock`, so webhook and nightly syncs never overlap.
+- **Approval sync** does a duplicate check, a create, an optional verify (`APPROVAL_SYNC_VERIFY_WRITES`), and a delete per moved record. It holds `data/approval_sync.lock`, so webhook and nightly syncs never overlap. Every run starts with three full list calls (Approved, Send Back, Rejected) no matter which row changed, so webhook pings are debounced: the first ping starts a `AIRTABLE_WEBHOOK_DEBOUNCE_SEC` wait, later pings inside it are absorbed, and one sync runs when it ends. A ping that arrives mid-sync queues one follow-up. Pending waits live in web-process memory, so a restart drops them and the nightly catch-up covers the gap.
 - **Validation refresh** reads all of Pending and writes one update per changed row. It is off by default (`VALIDATION_REFRESH_ENABLED=false`).
 
 ## Shared pacing
@@ -33,6 +33,7 @@ Discovery, status refresh, validation refresh, approval sync, and webhook refres
 | `AIRTABLE_MIN_INTERVAL_SEC` | `0.21` | Minimum gap between Airtable calls |
 | `AIRTABLE_RETRY_TOTAL` / `AIRTABLE_RETRY_BACKOFF` | `6` / `2` | urllib3 retry on 429/5xx |
 | `APPROVAL_SYNC_VERIFY_WRITES` | `true` | Re-read records after approval sync creates them |
+| `AIRTABLE_WEBHOOK_DEBOUNCE_SEC` | `120` | Wait after a webhook ping before syncing; pings in the window are coalesced. `0` = sync per ping |
 | `LEGISCAN_GETBILL_CACHE_TTL_HOURS` | `18` | Lifetime of cached `getBill` responses |
 | `LEGISCAN_MAX_NETWORK_QUERIES_PER_JOB` | `800` | Per-job LegiScan budget |
 

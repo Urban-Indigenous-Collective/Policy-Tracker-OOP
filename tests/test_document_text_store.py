@@ -146,9 +146,12 @@ def test_get_document_text_store_uses_env_path(monkeypatch, tmp_path):
     reset_document_text_store()
 
 
+@patch.object(BillProcessor, "_load_related_program_context", return_value="")
 @patch.object(BillProcessor, "_write_doc_text_cache")
 @patch.object(BillProcessor, "_seen_content_hash", return_value=None)
-def test_get_doc_text_busts_short_shell_and_refetches(_seen_hash, _write_cache, tmp_path, monkeypatch):
+def test_get_doc_text_busts_short_shell_and_refetches(
+    _seen_hash, _write_cache, _related_ctx, tmp_path, monkeypatch
+):
     reset_document_text_store()
     db_path = tmp_path / "doc_text.db"
     monkeypatch.setenv("DOCUMENT_TEXT_CACHE_ENABLED", "true")
@@ -184,9 +187,12 @@ def test_get_doc_text_busts_short_shell_and_refetches(_seen_hash, _write_cache, 
     reset_document_text_store()
 
 
+@patch.object(BillProcessor, "_load_related_program_context", return_value="")
 @patch.object(BillProcessor, "_write_doc_text_cache")
 @patch.object(BillProcessor, "_seen_content_hash", return_value=None)
-def test_get_doc_text_returns_cache_on_hit(_seen_hash, _write_cache, tmp_path, monkeypatch):
+def test_get_doc_text_returns_cache_on_hit(
+    _seen_hash, _write_cache, _related_ctx, tmp_path, monkeypatch
+):
     reset_document_text_store()
     db_path = tmp_path / "doc_text.db"
     monkeypatch.setenv("DOCUMENT_TEXT_CACHE_ENABLED", "true")
@@ -216,8 +222,11 @@ def test_get_doc_text_returns_cache_on_hit(_seen_hash, _write_cache, tmp_path, m
     reset_document_text_store()
 
 
+@patch.object(BillProcessor, "_load_related_program_context", return_value="")
 @patch.object(BillProcessor, "_write_doc_text_cache")
-def test_get_doc_text_refresh_bypasses_cache(_write_cache, tmp_path, monkeypatch):
+def test_get_doc_text_refresh_bypasses_cache(
+    _write_cache, _related_ctx, tmp_path, monkeypatch
+):
     reset_document_text_store()
     db_path = tmp_path / "doc_text.db"
     monkeypatch.setenv("DOCUMENT_TEXT_CACHE_ENABLED", "true")
@@ -246,8 +255,11 @@ def test_get_doc_text_refresh_bypasses_cache(_write_cache, tmp_path, monkeypatch
     reset_document_text_store()
 
 
+@patch.object(BillProcessor, "_load_related_program_context", return_value="")
 @patch.object(BillProcessor, "_write_doc_text_cache")
-def test_get_doc_text_stale_seen_hash_refetches(_write_cache, tmp_path, monkeypatch):
+def test_get_doc_text_stale_seen_hash_refetches(
+    _write_cache, _related_ctx, tmp_path, monkeypatch
+):
     reset_document_text_store()
     doc_db = tmp_path / "doc_text.db"
     seen_db = tmp_path / "seen.db"

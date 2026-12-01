@@ -131,6 +131,40 @@ class AirtableClient:
             return None
         return records[0] if records else None
 
+    def find_by_named_law(
+        self,
+        law_name: str,
+        *,
+        state: str | None = None,
+    ) -> list[dict]:
+        """Find Live + Pending rows whose Name or Summary mentions a named law."""
+        name = (law_name or "").strip()
+        if not name:
+            return []
+        escaped = _escape_formula_value(name)
+        name_sum = f"OR(FIND('{escaped}', {{Name}}&''), FIND('{escaped}', {{Summary}}&''))"
+        state_code = (state or "").strip().upper()
+        formula = (
+            f"AND({{State}}='{_escape_formula_value(state_code)}', {name_sum})"
+            if state_code
+            else name_sum
+        )
+        out: list[dict] = []
+        seen: set[str] = set()
+        for table in (self.live_table, self.pending_table):
+            try:
+                rows = table.all(formula=formula)
+            except Exception as exc:
+                logger.warning("Airtable find_by_named_law failed for %s: %s", name, exc)
+                continue
+            for row in rows:
+                rid = row.get("id") or ""
+                if rid in seen:
+                    continue
+                seen.add(rid)
+                out.append(row)
+        return out
+
     # --- CRUD ---
 
     def create_record(self, table: Table, fields: dict[str, Any]) -> dict:

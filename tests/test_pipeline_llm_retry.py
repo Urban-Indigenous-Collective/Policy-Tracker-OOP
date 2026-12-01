@@ -10,13 +10,28 @@ class StubDuplicateIndex:
         return False
 
 
+# The pipeline screens LegiScan bill text (minimum length + MMIP language) before the
+# LLM relevance gate runs, so the stub must return a realistic excerpt.
+MMIP_BILL_TEXT = (
+    "Be it enacted: there is established a task force on missing and murdered "
+    "Indigenous persons. The task force shall review cases of missing Indigenous "
+    "persons, coordinate tribal, state and federal law enforcement, and report data "
+    "on missing and murdered Indigenous people to the legislature. "
+) * 3
+
+
+class StubLegiscanProcessor:
+    def get_bill_excerpt_for_relevance(self, url):
+        return MMIP_BILL_TEXT
+
+
 class StubMainApp:
     def __init__(self):
         self.airtable_client = object()
         self.llm_provider = None
         self.api_client = None
         self.bill_processor = None
-        self.legiscan_processor = None
+        self.legiscan_processor = StubLegiscanProcessor()
 
 
 class FailingRelevanceGate:

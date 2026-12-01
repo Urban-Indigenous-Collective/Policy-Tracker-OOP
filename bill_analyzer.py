@@ -8,6 +8,7 @@ from typing import Callable, Optional
 from analysis_schema import BillAnalysis, EvalAnswer, ProsConsResult
 from analysis_validator import (
     analysis_to_compiled_fields,
+    find_narrative_conflicts,
     validate_bill_analysis,
     validate_gov_metadata,
     validate_pros_cons,
@@ -18,11 +19,46 @@ from titlecase import titlecase
 
 logger = logging.getLogger(__name__)
 
+
+def _apply_eval_expl_fixes_enabled() -> bool:
+    """New analyses auto-apply safe eval<->expl fixes unless explicitly disabled.
+
+    Separate from VALIDATION_REFRESH_APPLY_EVAL_EXPL_FIXES, which governs bulk
+    rewrites of existing Pending rows.
+    """
+    raw = os.getenv("ANALYSIS_APPLY_EVAL_EXPL_FIXES", "true").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def _validate_analysis_with_fixes(data: dict, source_text: str = ""):
+    return validate_bill_analysis(
+        data,
+        source_text,
+        apply_eval_expl_fixes=_apply_eval_expl_fixes_enabled(),
+    )
+
 ANALYSIS_SYSTEM = (
     "You are a precise legislative analyst for Urban Indigenous Collective. "
     "Return only valid JSON. Be accurate. "
     "For mechanisms_expl and prevention_efforts_expl you MUST copy verbatim substrings "
-    "from the legislation — do not paraphrase, summarize, or normalize punctuation."
+    "from the legislation — do not paraphrase, summarize, or normalize punctuation. "
+    "When the primary document is not itself a law, bill, EO, or binding memo "
+    "(resource lists, clearinghouses, program pages, press pages, agency implementation "
+    "materials), identify any authorizing legislation, executive order, task force, or "
+    "response plan named in the primary text or Related context. State clearly "
+    "in the summary that this document implements that instrument rather than being the "
+    "instrument itself. Prefer the bill/EO number and official task-force name when given. "
+    "When the primary bill appropriates for, amends, or implements a named prior law "
+    "(e.g. Ida's Law, Savanna's Act) and Related context describes that parent law, "
+    "name the parent law and its bill/cite in the summary and explain this bill in light "
+    "of what the parent law already established — do not treat the trailer as inventing "
+    "that program from scratch. "
+    "Gender-inclusive language rubric: Missing and Murdered Indigenous Women and Relatives "
+    "(MMIWR) and equivalent 'Women and Relatives' framing count as Yes — 'Relatives' "
+    "explicitly expands beyond women-only. MMIW / women-and-girls-only framing without "
+    "relatives, persons, or Two-Spirit/LGBTQ inclusion is No (or Somewhat if partially "
+    "broadened). Explicit LGBTQ/Two-Spirit inclusion is also Yes. "
+    "Do not invent authorizing instruments absent from the provided text."
 )
 
 QUOTE_EXTRACT_SYSTEM = (
@@ -33,21 +69,33 @@ QUOTE_EXTRACT_SYSTEM = (
 
 METADATA_SYSTEM = (
     "You extract structured metadata from government documents. "
-    "Return only valid JSON. Use ONLY facts explicitly stated in the document text. "
+    "Return only valid JSON. Use ONLY facts explicitly stated in the document text "
+    "or labeled Related program context. "
     "If the date, sponsor, chamber action, or session/administration is not stated "
     "in the text, return an empty string for that field. Do not infer governors, "
-    "proclamations, or annual observance dates from the title or URL alone."
+    "proclamations, or annual observance dates from the title or URL alone. "
+    "When the primary page implements a named bill/EO/task force from Related "
+    "context, put that bill or EO number in bill_number (e.g. HB278, EO14053)."
 )
 
 PROS_CONS_SYSTEM = (
     "You summarize pros and cons of legislation for UIC. "
-    "Return only valid JSON with numbered-list items as string arrays. No markdown preamble."
+    "Return only valid JSON with numbered-list items as string arrays. No markdown preamble. "
+    "Stay consistent with the eval values you are given: when an eval is Yes, do not list "
+    "its absence as a con; when an eval is No, do not claim it as a pro."
 )
 
 ANALYSIS_SCHEMA = {
-    "summary": "string, max 5 sentences",
-    "gender_inclusive_eval": "Yes | No | Somewhat",
-    "gender_inclusive_expl": "string",
+    "summary": (
+        "string, max 5 sentences; if not a law/EO itself or if implementing/funding "
+        "a named prior law, name the authorizing bill/EO/task force/response plan "
+        "or parent named law (with bill cite when Related context provides it)"
+    ),
+    "gender_inclusive_eval": (
+        "Yes | No | Somewhat; Yes when MMIWR / Women and Relatives or explicit "
+        "LGBTQ/Two-Spirit inclusion; No for women/girls-only MMIW without relatives"
+    ),
+    "gender_inclusive_expl": "string (when Yes for MMIWR, cite Women and Relatives)",
     "mechanisms_eval": "Yes | No",
     "mechanisms_expl": ["verbatim copy-paste substrings from legislation when Yes, else []"],
     "prevention_efforts_eval": "Yes | No",
@@ -204,13 +252,28 @@ class BillAnalyzer:
         logger.info("verbatim_quote_extract suffix=%s count=%d", cache_suffix, len(repaired))
         return repaired
 
-    def extract_gov_metadata(self, bill_text: str, bill_link: str):
-        text_hash = hashlib.sha256(bill_text.encode()).hexdigest()[:16]
+    def extract_gov_metadata(
+        self,
+        bill_text: str,
+        bill_link: str,
+        related_context: str = "",
+    ):
+        from analysis_context import merge_analysis_text
+
+        combined = merge_analysis_text(bill_text, related_context)
+        text_hash = hashlib.sha256(combined.encode()).hexdigest()[:16]
+        related_block = ""
+        if (related_context or "").strip():
+            related_block = (
+                "\n\nRelated context:\n"
+                f"{related_context.strip()}\n"
+            )
         user = (
             f"Document URL: {bill_link}\n\n"
-            f"Document text:\n{bill_text}\n\n"
+            f"Document text:\n{bill_text}"
+            f"{related_block}\n\n"
             "Extract metadata fields from this document. "
-            "Use only facts explicitly present in the document text above."
+            "Use only facts explicitly present in the document text or Related context above."
         )
         metadata, warnings, _ = self._complete_json_with_retry(
             "gov_metadata",
@@ -225,35 +288,68 @@ class BillAnalyzer:
         metadata.title = titlecase(metadata.title)
         return metadata, warnings
 
-    def analyze_bill(self, bill_text: str, indigenous_sponsors, progress_callback: Optional[Callable] = None):
+    def analyze_bill(
+        self,
+        bill_text: str,
+        indigenous_sponsors,
+        progress_callback: Optional[Callable] = None,
+        related_context: str = "",
+    ):
+        from analysis_context import merge_analysis_text
+
         if isinstance(indigenous_sponsors, list):
             indigenous_sponsors = ", ".join(indigenous_sponsors)
         if progress_callback:
             progress_callback("analysis", 0.1)
         plog("Starting structured bill analysis")
 
+        combined = merge_analysis_text(bill_text, related_context)
+        related_block = ""
+        if (related_context or "").strip():
+            related_block = (
+                "\n\nRelated context (parent program page and/or prior named law):\n"
+                f"{related_context.strip()}\n"
+            )
         user = (
             f"Indigenous sponsors (if any): {indigenous_sponsors or 'None identified'}\n\n"
-            f"Legislation text:\n{bill_text}\n\n"
-            "Analyze this legislation for UIC. "
+            f"Legislation / primary document text:\n{bill_text}"
+            f"{related_block}\n\n"
+            "Analyze this document for UIC. "
+            "If it is implementation (resources, clearinghouse, memo, program page) rather than "
+            "the law itself, name the authorizing bill/EO/task force/response plan from the "
+            "primary text or Related context in the summary. "
+            "If it appropriates for, amends, or implements a named prior law (e.g. Ida's Law) "
+            "and Related context describes that parent law, cite the parent law and bill number "
+            "and summarize relative to what the parent law already established. "
             "For eval fields use exactly Yes, No, or Somewhat. "
+            "Set gender_inclusive_eval to Yes when the primary text or Related context uses "
+            "MMIWR / Missing and Murdered Indigenous Women and Relatives (Women AND Relatives "
+            "is gender-inclusive) or explicit LGBTQ/Two-Spirit inclusion. "
             "When eval is No or Somewhat, set gender_inclusive_expl, centering_indigenous_voices_expl, "
             "and survivor_relative_input_expl to the literal string No or Somewhat respectively. "
             "When mechanisms_eval or prevention_efforts_eval is No, set mechanisms_expl and "
             "prevention_efforts_expl to empty arrays []. "
             "When mechanisms_eval or prevention_efforts_eval is Yes, each expl entry must be a "
-            "verbatim copy-paste substring from the legislation above — not a summary."
+            "verbatim copy-paste substring from the primary document text above — not a summary "
+            "and not from Related context alone."
         )
 
         analysis, warnings, cache_hit = self._complete_json_with_retry(
             "bill_analysis",
-            (hashlib.sha256(bill_text.encode()).hexdigest()[:16], indigenous_sponsors),
+            (hashlib.sha256(combined.encode()).hexdigest()[:16], indigenous_sponsors),
             ANALYSIS_SYSTEM,
             user,
             ANALYSIS_SCHEMA,
-            validate_bill_analysis,
+            _validate_analysis_with_fixes,
             bill_text,
         )
+        if analysis is not None:
+            from analysis_validator import apply_mmiwr_gender_inclusive_fix
+
+            # Primary-only validation may miss MMIWR on a parent hub in Related context.
+            warnings = list(warnings) + apply_mmiwr_gender_inclusive_fix(
+                analysis, bill_text, related_context
+            )
 
         if analysis and self._quote_warning_items(warnings):
             if analysis.mechanisms_eval == EvalAnswer.YES and any(
@@ -274,7 +370,7 @@ class BillAnalyzer:
                     "(training, education, outreach, intervention programs)?",
                     "prevention",
                 )
-            analysis, warnings = validate_bill_analysis(analysis.model_dump(), bill_text)
+            analysis, warnings = _validate_analysis_with_fixes(analysis.model_dump(), bill_text)
         logger.info(
             "analyze_bill cache_hit=%s warnings=%s",
             cache_hit,
@@ -340,12 +436,20 @@ class BillAnalyzer:
         bill_text: str,
         indigenous_sponsors: str,
         progress_callback: Optional[Callable] = None,
+        related_context: str = "",
     ) -> dict:
         analysis, analysis_warnings = self.analyze_bill(
-            bill_text, indigenous_sponsors, progress_callback
+            bill_text,
+            indigenous_sponsors,
+            progress_callback,
+            related_context=related_context,
         )
         pros_cons, pros_warnings = self.pros_and_cons(
             analysis, indigenous_sponsors, progress_callback
         )
-        all_warnings = analysis_warnings + pros_warnings
+        all_warnings = (
+            analysis_warnings
+            + pros_warnings
+            + find_narrative_conflicts(analysis, pros_cons)
+        )
         return analysis_to_compiled_fields(analysis, pros_cons, all_warnings)

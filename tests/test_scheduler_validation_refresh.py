@@ -65,6 +65,7 @@ def test_main_registers_only_nightly_pipeline_cron_when_validation_disabled():
                 "VALIDATION_REFRESH_ENABLED": "false",
                 "APPROVAL_SYNC_INTERVAL_MIN": "0",
                 "SLACK_DEFER_DISCOVERY": "false",
+                "MONTHLY_DIGEST_ENABLED": "false",
             },
         clear=False,
     ):

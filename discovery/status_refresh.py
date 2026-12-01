@@ -149,6 +149,9 @@ def diff_status_fields(
         new_val = str(coerced_fresh.get(name, "") or "")
         if old_val == new_val:
             continue
+        if name == "Last Update" and not new_val:
+            # Never blank out an existing date because the fresh payload lacks one.
+            continue
         if name == "Last Update" and not _should_update_last_update(
             old_val, new_val, other_status_changed
         ):

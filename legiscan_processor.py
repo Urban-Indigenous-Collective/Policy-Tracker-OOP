@@ -32,6 +32,19 @@ def parse_legiscan_bill_url(url: str) -> tuple[str, str, int] | None:
     return match.group(1).upper(), match.group(2).upper(), int(match.group(3))
 
 
+def latest_text_entry(texts: list) -> dict | None:
+    """Return the newest entry from a getBill ``texts`` list.
+
+    Newest = greatest ``date``; ties (or missing dates) go to the later list position,
+    so this matches ``texts[-1]`` for the usual oldest-to-newest ordering.
+    """
+    entries = [t for t in (texts or []) if isinstance(t, dict)]
+    if not entries:
+        return None
+    best = max(enumerate(entries), key=lambda pair: (str(pair[1].get("date") or ""), pair[0]))
+    return best[1]
+
+
 class LegiScanProcessor:
 
     def __init__(self, indigenous_db, api_client):
@@ -290,6 +303,28 @@ class LegiScanProcessor:
         """
         return bill.get('url', 'N/A')
 
+    def get_latest_text_link(self, bill_details, doc_id=None) -> str:
+        """Link to the bill text version, not the bill overview page.
+
+        Prefers the version that was actually analyzed (``doc_id``) so the link and the
+        analysis agree; otherwise the newest version. Uses the LegiScan text page
+        (``legiscan.com/<ST>/text/<BILL>/id/<doc_id>``), then the official ``state_link``.
+        Returns "" when getBill listed no text versions.
+        """
+        bill = (bill_details or {}).get("bill") if isinstance(bill_details, dict) else None
+        texts = (bill or {}).get("texts") or []
+        entry = None
+        if doc_id:
+            entry = next(
+                (t for t in texts if isinstance(t, dict) and str(t.get("doc_id")) == str(doc_id)),
+                None,
+            )
+        if entry is None:
+            entry = latest_text_entry(texts)
+        if not entry:
+            return ""
+        return str(entry.get("url") or entry.get("state_link") or "").strip()
+
     def get_bill_id_and_text(self, bill_id, doc_id=None, document_processor=None):
         """
         Fetches the bill text data using the bill ID and stores the document ID.
@@ -304,7 +339,7 @@ class LegiScanProcessor:
                 print("Error: Bill text data not available or no documents found.")
                 return "Error: Bill text data not available", None
 
-            last_doc = bill_details['bill']['texts'][-1]
+            last_doc = latest_text_entry(bill_details['bill']['texts']) or {}
             doc_id = last_doc.get('doc_id')
             print(f"Retrieved document ID from bill details: {doc_id}")
 

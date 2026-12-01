@@ -138,6 +138,32 @@ def test_bill_analysis_consistency_golden():
     assert first.model_dump() == second.model_dump()
 
 
+def test_mmiwr_framing_upgrades_gender_inclusive_eval():
+    data = {
+        "summary": "Adopts the MMIWR State Response Plan.",
+        "gender_inclusive_eval": "No",
+        "gender_inclusive_expl": "No",
+        "mechanisms_eval": "No",
+        "mechanisms_expl": [],
+        "prevention_efforts_eval": "No",
+        "prevention_efforts_expl": [],
+        "centering_indigenous_voices_eval": "No",
+        "centering_indigenous_voices_expl": "No",
+        "survivor_relative_input_eval": "No",
+        "survivor_relative_input_expl": "No",
+        "categories": ["Taskforce"],
+    }
+    text = (
+        "The Missing and Murdered Indigenous Women and Relatives Task Force "
+        "released the State Response Plan."
+    )
+    analysis, warnings = validate_bill_analysis(data, text)
+    assert analysis is not None
+    assert analysis.gender_inclusive_eval == EvalAnswer.YES
+    assert "Women and Relatives" in analysis.gender_inclusive_expl
+    assert any("MMIWR" in w for w in warnings)
+
+
 class MockLLMProvider:
     model = "mock-model"
 

@@ -208,8 +208,7 @@ def coerce_bill_fields(data: dict[str, Any]) -> dict[str, Any]:
         else:
             out[key] = value if value is not None else ""
 
-    # Last Update is required-ish for review UX; default when metadata had none
-    if "Last Update" not in out:
-        out["Last Update"] = date.today().isoformat()
-
+    # Leave Last Update unset when the source has no grounded date. Defaulting to
+    # today here used to undo content_guard's "not grounded; cleared" and made the
+    # discovery date look like the document date.
     return out

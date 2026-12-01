@@ -1,6 +1,5 @@
 import os
 import re
-import datetime
 import traceback
 import time
 from typing import Callable, Optional
@@ -73,17 +72,164 @@ class BillProcessor:
             self._write_doc_text_cache(
                 url, decoded_text, bill_id=bill_id, doc_id=doc_id
             )
+        related = self._compose_related_context(url, decoded_text)
         self.compiled_bill.update(
             {
                 "decoded_text": decoded_text,
                 "bill_id": bill_id,
                 "doc_id": doc_id,
                 "bill_text_url": url,
+                "related_context": related,
             }
         )
         self._set_phase_progress("fetch", 0.35)
         plog("Document text retrieved from cache")
         return True, "Document text retrieved from cache"
+
+    def _compose_related_context(
+        self,
+        url: str,
+        primary_text: str,
+        *,
+        state: str | None = None,
+        exclude_bill_number: str | None = None,
+    ) -> str:
+        """Combine .gov parent-page and named prior-law Airtable context."""
+        chunks: list[str] = []
+        if self.gov_processor.is_gov_url(url):
+            program = self._load_related_program_context(url, primary_text)
+            if program:
+                chunks.append(program)
+        named = self._load_named_law_context(
+            url,
+            primary_text,
+            state=state,
+            exclude_bill_number=exclude_bill_number,
+        )
+        if named:
+            chunks.append(named)
+        return "\n\n".join(chunks)
+
+    def _load_related_program_context(self, url: str, primary_text: str) -> str:
+        """Fetch parent program-page text when the primary page lacks authority cites."""
+        from analysis_context import needs_related_program_context, parent_program_urls
+        from document_text_store import is_usable_cached_text
+
+        if not needs_related_program_context(primary_text):
+            return ""
+        chunks: list[str] = []
+        store = get_document_text_store()
+        for parent_url in parent_program_urls(url):
+            text = ""
+            if store:
+                try:
+                    cached = store.get(parent_url)
+                    if cached and is_usable_cached_text(cached.get("decoded_text") or ""):
+                        text = (cached.get("decoded_text") or "").strip()
+                except Exception:
+                    text = ""
+            if not text and self.gov_processor.is_gov_url(parent_url):
+                try:
+                    text, err = self.gov_processor.get_gov_document_text(parent_url)
+                    if err or not text:
+                        continue
+                    text = text.strip()
+                    self._write_doc_text_cache(parent_url, text)
+                except Exception as exc:
+                    print(f"Related context fetch failed for {parent_url}: {exc}")
+                    continue
+            if text:
+                # Keep context bounded so analysis prompts stay focused.
+                chunks.append(text[:8000])
+                break
+        return "\n\n".join(chunks)
+
+    def _load_named_law_context(
+        self,
+        url: str,
+        primary_text: str,
+        *,
+        state: str | None = None,
+        exclude_bill_number: str | None = None,
+        max_entries: int = 2,
+    ) -> str:
+        """Pull Airtable summaries for named prior laws this bill implements/funds."""
+        from analysis_context import (
+            extract_named_laws,
+            format_named_law_context,
+            needs_named_law_context,
+            rank_named_law_entries,
+            state_from_bill_url,
+        )
+        from airtable_fields import BILL_OVERVIEW_FIELD, BILL_OVERVIEW_LINK_FIELD
+
+        if not needs_named_law_context(primary_text):
+            return ""
+        laws = extract_named_laws(primary_text)
+        if not laws:
+            return ""
+
+        resolved_state = (state or state_from_bill_url(url) or "").strip().upper() or None
+        exclude_urls = {u for u in (url, (url or "").rstrip("/")) if u}
+        exclude_bills = {exclude_bill_number.strip().upper()} if exclude_bill_number else set()
+        # Also exclude bill number parsed from LegiScan path (.../bill/HB4128/2024).
+        m = re.search(r"/bill/([A-Za-z]+\d+)/", url or "")
+        if m:
+            exclude_bills.add(m.group(1).upper())
+
+        try:
+            from airtable_client import AirtableClient
+
+            client = getattr(self, "airtable_client", None) or AirtableClient()
+        except Exception as exc:
+            print(f"Named law context: Airtable unavailable ({exc})")
+            return ""
+
+        entries: list[dict] = []
+        seen_ids: set[str] = set()
+        for law in laws:
+            try:
+                rows = client.find_by_named_law(law, state=resolved_state)
+            except Exception as exc:
+                print(f"Named law Airtable search failed for {law!r}: {exc}")
+                continue
+            for row in rows:
+                rid = row.get("id") or ""
+                if rid in seen_ids:
+                    continue
+                fields = row.get("fields") or {}
+                overview = (
+                    fields.get(BILL_OVERVIEW_LINK_FIELD)
+                    or fields.get(BILL_OVERVIEW_FIELD)
+                    or ""
+                )
+                bill_no = str(fields.get("Bill Number") or "").strip().upper()
+                if overview and overview.rstrip("/") in {u.rstrip("/") for u in exclude_urls}:
+                    continue
+                if bill_no and bill_no in exclude_bills:
+                    continue
+                seen_ids.add(rid)
+                entries.append(
+                    {
+                        "name": fields.get("Name") or "",
+                        "bill_number": fields.get("Bill Number") or "",
+                        "state": fields.get("State") or "",
+                        "status": fields.get("Status") or "",
+                        "summary": fields.get("Summary") or "",
+                        "url": overview,
+                    }
+                )
+
+        if not entries:
+            return ""
+        ranked = rank_named_law_entries(entries)[:max_entries]
+        formatted = format_named_law_context(ranked)
+        if not formatted:
+            return ""
+        return (
+            "Prior named-law tracker records (use to identify parent law lineage; "
+            "do not treat as the primary bill text):\n" + formatted
+        )
 
     def _write_doc_text_cache(
         self,
@@ -140,12 +286,14 @@ class BillProcessor:
                     self.compiled_bill["error"] = error_msg
                     return False, error_msg
 
+                related = self._compose_related_context(url, decoded_text)
                 self.compiled_bill.update(
                     {
                         "decoded_text": decoded_text,
                         "bill_id": bill_id,
                         "doc_id": doc_id,
                         "bill_text_url": url,
+                        "related_context": related,
                     }
                 )
                 self._set_phase_progress("fetch", 0.35)
@@ -162,12 +310,14 @@ class BillProcessor:
                     self.compiled_bill["error"] = error_msg
                     return False, error_msg
 
+                related = self._compose_related_context(url, decoded_text)
                 self.compiled_bill.update(
                     {
                         "decoded_text": decoded_text,
                         "bill_id": None,
                         "doc_id": None,
                         "bill_text_url": url,
+                        "related_context": related,
                     }
                 )
                 self._set_phase_progress("fetch", 0.35)
@@ -193,7 +343,10 @@ class BillProcessor:
                 try:
                     self._set_phase_progress("metadata", 0.4)
                     metadata, warnings = self._retry_request(
-                        self.analyzer.extract_gov_metadata, bill_text, bill_link
+                        self.analyzer.extract_gov_metadata,
+                        bill_text,
+                        bill_link,
+                        self.compiled_bill.get("related_context") or "",
                     )
                     print(f"Metadata extracted: state={metadata.state}, title={metadata.title}")
 
@@ -264,6 +417,13 @@ class BillProcessor:
                 }
             )
             self.indigenous_sponsors = indigenous_sponsors
+            # bill_text_url was set to the overview URL when the text was fetched; point
+            # it at the actual bill text version (the one analyzed, else the latest).
+            text_link = self.legiscan_processor.get_latest_text_link(
+                bill_details, self.compiled_bill.get("doc_id")
+            )
+            if text_link:
+                self.compiled_bill["bill_text_url"] = text_link
             self._set_phase_progress("metadata", 0.45)
             return True, "Bill details retrieved successfully"
         except Exception as e:
@@ -294,6 +454,7 @@ class BillProcessor:
                     decoded_text,
                     self.indigenous_sponsors,
                     phase_progress,
+                    self.compiled_bill.get("related_context") or "",
                 )
                 self.compiled_bill.update(fields)
 
@@ -358,10 +519,9 @@ class BillProcessor:
                 if isinstance(bill.get("session"), dict)
                 else bill.get("session", "N/A"),
                 "Categories": bill_info.get("categories_eval", ""),
-                "Last Update": (
-                    bill.get("status_date")
-                    or datetime.datetime.now().strftime("%Y-%m-%d")
-                ),
+                # No fallback to today: an undated document stays undated rather
+                # than inheriting the processing date.
+                "Last Update": bill.get("status_date") or "",
                 "Validation Warnings": bill_info.get("validation_warnings", ""),
             }
 

@@ -17,6 +17,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv(
         "SLACK_SUBSCRIBERS_WEBHOOK_URL", "https://hooks.slack.com/services/TEST"
     )
+    # Every Slack post from these routes is stubbed; nothing should reach the network.
+    monkeypatch.setattr("subscriptions.slack_alerts._post", lambda text: True)
 
     from subscriptions.routes import reset_rate_limits_for_tests
     from subscriptions.store import reset_store_for_tests

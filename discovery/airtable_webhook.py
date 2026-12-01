@@ -3,6 +3,10 @@
 Airtable POSTs a thin ping to Flask when Review Status changes. We verify the
 HMAC, then run the same ApprovalSync movers. PAT webhooks expire after 7 days
 unless refreshed; nightly refresh extends them.
+
+Every sync starts with three full list calls whatever row changed, so pings are
+debounced (``AIRTABLE_WEBHOOK_DEBOUNCE_SEC``, default 120; 0 = sync per ping):
+a burst of review edits costs one sync instead of one per edit.
 """
 
 from __future__ import annotations
@@ -196,6 +200,81 @@ def run_locked_approval_sync() -> dict[str, int]:
     return ApprovalSync().run()
 
 
+DEFAULT_DEBOUNCE_SEC = 120.0
+
+
+def webhook_debounce_seconds() -> float:
+    """Seconds to wait after a ping before syncing. 0 disables debouncing."""
+    raw = (os.getenv("AIRTABLE_WEBHOOK_DEBOUNCE_SEC") or "").strip()
+    if not raw:
+        return DEFAULT_DEBOUNCE_SEC
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        logger.warning(
+            "Invalid AIRTABLE_WEBHOOK_DEBOUNCE_SEC=%r; using %.0fs", raw, DEFAULT_DEBOUNCE_SEC
+        )
+        return DEFAULT_DEBOUNCE_SEC
+
+
+class SyncDebouncer:
+    """Coalesce a burst of webhook pings into one approval sync.
+
+    Each sync lists Pending/Live from scratch, so one run at timer-fire time
+    covers every edit made while the timer was waiting. A ping that lands while
+    a sync is already running may have been missed by that run's lists, so it
+    queues exactly one follow-up. Pending timers live in memory only; a web
+    restart drops them and the nightly approval-sync catch-up picks the work up.
+    """
+
+    def __init__(self, timer_factory: Callable[..., Any] = threading.Timer) -> None:
+        self._timer_factory = timer_factory
+        self._lock = threading.Lock()
+        self._timer: Any = None
+        self._running = False
+        self._rerun = False
+        self._sync: Callable[[], Any] | None = None
+        self._delay = DEFAULT_DEBOUNCE_SEC
+
+    def request(self, sync: Callable[[], Any], delay: float) -> str:
+        """Record a ping. Returns "scheduled", "coalesced", or "queued_rerun"."""
+        with self._lock:
+            self._sync = sync
+            self._delay = delay
+            if self._running:
+                self._rerun = True
+                return "queued_rerun"
+            if self._timer is not None:
+                return "coalesced"
+            self._schedule_locked()
+            return "scheduled"
+
+    def _schedule_locked(self) -> None:
+        timer = self._timer_factory(self._delay, self._fire)
+        timer.daemon = True
+        self._timer = timer
+        timer.start()
+
+    def _fire(self) -> None:
+        with self._lock:
+            self._timer = None
+            self._running = True
+            self._rerun = False
+            sync = self._sync
+        try:
+            if sync is not None:
+                _run_sync_safe(sync)
+        finally:
+            with self._lock:
+                self._running = False
+                if self._rerun:
+                    self._rerun = False
+                    self._schedule_locked()
+
+
+_debouncer = SyncDebouncer()
+
+
 def process_webhook_request(
     body: bytes,
     mac_header: str | None,
@@ -216,10 +295,17 @@ def process_webhook_request(
         return 401, ""
 
     sync = run_sync or run_locked_approval_sync
-    if background:
-        threading.Thread(target=_run_sync_safe, args=(sync,), daemon=True).start()
-    else:
+    if not background:
         _run_sync_safe(sync)
+        return 200, ""
+
+    delay = webhook_debounce_seconds()
+    if delay <= 0:
+        threading.Thread(target=_run_sync_safe, args=(sync,), daemon=True).start()
+        return 200, ""
+
+    outcome = _debouncer.request(sync, delay)
+    logger.info("Airtable webhook ping %s (approval sync in <=%.0fs)", outcome, delay)
     return 200, ""
 
 

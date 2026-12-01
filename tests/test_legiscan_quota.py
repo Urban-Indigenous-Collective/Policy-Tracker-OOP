@@ -49,7 +49,8 @@ def test_infer_quota_from_getbill_failure_pattern():
     enriched = ensure_legiscan_quota_in_report(report)
     assert enriched["legiscan_quota"]["limited"] is True
     assert enriched["legiscan_quota"]["status_refresh_limited"] is True
-    assert "September 1, 2026" in enriched["legiscan_quota"]["resume_date_display"]
+    expected = format_resume_date(legiscan_quota_reset_date())
+    assert expected in enriched["legiscan_quota"]["resume_date_display"]
 
 
 def test_send_deferred_suppresses_raw_heartbeats_when_quota_inferred(tmp_path, monkeypatch):
@@ -102,4 +103,5 @@ def test_send_deferred_report_includes_quota_digest(tmp_path, monkeypatch):
     slack.notify_legiscan_quota_digest.assert_called_once()
     report = slack.notify_legiscan_quota_digest.call_args.args[0]
     assert report["legiscan_quota"]["limited"] is True
-    assert "September 1, 2026" in report["legiscan_quota"]["resume_date_display"]
+    expected = format_resume_date(legiscan_quota_reset_date())
+    assert expected in report["legiscan_quota"]["resume_date_display"]

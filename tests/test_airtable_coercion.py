@@ -82,9 +82,9 @@ def test_unknown_progression_falls_back():
     assert data["Progression"] == "Progression"
 
 
-def test_empty_last_update_defaults_to_today():
+def test_empty_last_update_is_omitted_not_defaulted():
     data = coerce_bill_fields({"Last Update": "", "Name": "Test"})
-    assert data["Last Update"] == date.today().isoformat()
+    assert "Last Update" not in data
 
 
 def test_empty_optional_url_omitted():
