@@ -19,6 +19,10 @@ IMAGE="${EVAL_IMAGE:-policy-tracker-web:latest}"
 QWEN_UNIT=qwen36-llama-server.service
 GEMMA_MODEL="${GEMMA_MODEL:-gemma3-eval}"
 GEMMA_PRIMARY_LIMIT="${GEMMA_PRIMARY_LIMIT:-90000}"
+# Reviewed-set check (daytime): FROM_RUN=<date of an earlier run> re-uses its saved list;
+# SKIP_NIGHTLY_WAIT=1 skips waiting for the 2 AM run; NO_SLACK_REPORT=1 keeps the report out of Slack.
+FROM_RUN="${FROM_RUN:-}"
+EVAL_NAME="${EVAL_NAME:-Overnight eval}"
 NIGHTLY_DEADLINE="${NIGHTLY_DEADLINE:-08:00}"
 SWAPPED=0
 
@@ -85,7 +89,7 @@ PY
   python3 -c 'import json,sys; print(json.dumps({"reason": sys.argv[1], "started_at": sys.argv[2], "until": sys.argv[3]}))' \
     "the overnight eval is running its Gemma check ($remaining records)" "$(date -u --iso-8601=seconds)" "$until_utc" > "$MARKER"
   log "maintenance marker written (until $until_utc)"
-  slack ":arrows_counterclockwise: Overnight eval: swapping Qwen out for the Gemma check now ($remaining records). Qwen should be back by about $until_et. The site's LLM features and any LLM health check will show planned maintenance until then — not an outage."
+  slack ":arrows_counterclockwise: $EVAL_NAME: swapping Qwen out for the Gemma check now ($remaining records). Qwen should be back by about $until_et. The site's LLM features and any LLM health check will show planned maintenance until then — not an outage."
 }
 
 end_maintenance() { rm -f "$MARKER"; }
@@ -100,7 +104,7 @@ swap_back() {
       SWAPPED=0
       end_maintenance
       log "Qwen healthy again"
-      slack ":white_check_mark: Overnight eval: Gemma check finished and Qwen is back up. The release report follows shortly."
+      slack ":white_check_mark: $EVAL_NAME: Gemma check finished and Qwen is back up."
       return 0
     fi
     sleep 5
@@ -108,7 +112,7 @@ swap_back() {
   # Clear the marker anyway so real "LLM is down" alerts fire again.
   end_maintenance
   log "ERROR: Qwen did not come back"
-  slack ":rotating_light: Overnight eval: Qwen llama-server did not come back after the Gemma pass. Run: systemctl start $QWEN_UNIT"
+  slack ":rotating_light: $EVAL_NAME: Qwen llama-server did not come back after the Gemma pass. Run: systemctl start $QWEN_UNIT"
   return 1
 }
 
@@ -116,12 +120,13 @@ on_exit() {
   local code=$?
   if [ "$SWAPPED" = 1 ]; then swap_back; fi
   if [ "$code" != 0 ]; then
-    slack ":warning: Overnight eval $RUN_DATE stopped early (exit $code). Log: $LOG"
+    slack ":warning: $EVAL_NAME $RUN_DATE stopped early (exit $code). Log: $LOG"
   fi
 }
 trap on_exit EXIT
 
 wait_for_nightly() {
+  [ "${SKIP_NIGHTLY_WAIT:-0}" = 1 ] && return 0
   # The 2 AM ET nightly uses the same llama-server; never take Qwen away mid-run.
   local start since deadline
   start=$(date -d "$RUN_DATE 02:00" +%s)
@@ -145,7 +150,7 @@ log "=== overnight eval $RUN_DATE @ $SHA ==="
 [ -d "$SRC" ] || { log "missing $SRC"; exit 2; }
 qwen_healthy || { log "Qwen not healthy at start"; exit 3; }
 
-stage snapshot || exit 4
+if [ -n "$FROM_RUN" ]; then stage prepare-gold --from-run "$FROM_RUN" || exit 4; else stage snapshot || exit 4; fi
 stage reanalyze --limit 10 || exit 5
 stage score --tag qwen --limit 10 --base-url http://host.docker.internal:8080/v1 --model-name Qwen3.6-27B-Q8_0.gguf || exit 6
 log "timing sample written"
@@ -171,8 +176,8 @@ if wait_for_nightly; then
   fi
   swap_back || true
 else
-  slack ":warning: Overnight eval: the nightly pipeline had not finished by $NIGHTLY_DEADLINE, so the Gemma pass was skipped (every record will be held for 'no Gemma second-model check')."
+  slack ":warning: $EVAL_NAME: the nightly pipeline had not finished by $NIGHTLY_DEADLINE, so the Gemma pass was skipped (every record will be held for 'no Gemma second-model check')."
 fi
 
-stage report || exit 9
+if [ "${NO_SLACK_REPORT:-0}" = 1 ]; then stage report --no-slack || exit 9; else stage report || exit 9; fi
 log "=== done ==="

@@ -329,6 +329,9 @@ def validate_bill_analysis(
         return None, [f"Schema validation failed: {exc}"]
 
     has_source = bool(source_text)
+    # A quote may come from the document or from the parent law the Related context
+    # describes (UIC: judge a child bill together with the parent it furthers).
+    evidence_text = f"{source_text}\n{related_text}" if (related_text or "").strip() else source_text
     mech_adj = None
     prev_adj = None
 
@@ -336,13 +339,13 @@ def validate_bill_analysis(
     analysis.prevention_efforts_expl, _ = clean_quote_list(analysis.prevention_efforts_expl)
 
     if has_source:
-        warnings.extend(_repair_eval_quotes(analysis, source_text))
+        warnings.extend(_repair_eval_quotes(analysis, evidence_text))
 
         from eval_expl_adjudication import adjudicate_eval_expl, apply_safe_fixes
 
         adj = adjudicate_eval_expl(
             analysis,
-            source_text,
+            evidence_text,
             name=record_name,
             url=record_url,
         )
@@ -353,16 +356,16 @@ def validate_bill_analysis(
             warnings.extend(f"eval_expl_fix: {f}" for f in fixes)
             if any("flipped eval to Yes" in f for f in fixes):
                 # Newly-Yes fields skipped quote anchoring above; anchor them now.
-                warnings.extend(_repair_eval_quotes(analysis, source_text))
+                warnings.extend(_repair_eval_quotes(analysis, evidence_text))
 
     if analysis.mechanisms_eval == EvalAnswer.YES:
-        warnings.extend(validate_quotes(analysis.mechanisms_expl, source_text, "mechanisms_expl"))
+        warnings.extend(validate_quotes(analysis.mechanisms_expl, evidence_text, "mechanisms_expl"))
     elif analysis.mechanisms_expl and _should_warn_eval_expl_mismatch(mech_adj, has_source=has_source):
         warnings.append("mechanisms_expl provided but mechanisms_eval is not Yes")
 
     if analysis.prevention_efforts_eval == EvalAnswer.YES:
         warnings.extend(
-            validate_quotes(analysis.prevention_efforts_expl, source_text, "prevention_efforts_expl")
+            validate_quotes(analysis.prevention_efforts_expl, evidence_text, "prevention_efforts_expl")
         )
     elif analysis.prevention_efforts_expl and _should_warn_eval_expl_mismatch(
         prev_adj, has_source=has_source

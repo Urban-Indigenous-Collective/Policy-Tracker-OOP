@@ -13,7 +13,7 @@ from analysis_validator import (
     validate_gov_metadata,
     validate_pros_cons,
 )
-from constants import ALLOWED_CATEGORIES, GENDER_RUBRIC, PROMPT_VERSION_LABEL
+from constants import ALLOWED_CATEGORIES, EVAL_RUBRICS, GENDER_RUBRIC, PROMPT_VERSION_LABEL
 from processing_log import log as plog
 from titlecase import titlecase
 
@@ -42,7 +42,7 @@ ANALYSIS_SYSTEM = (
     "You are a precise legislative analyst for Urban Indigenous Collective. "
     "Return only valid JSON. Be accurate. "
     "For mechanisms_expl and prevention_efforts_expl you MUST copy verbatim substrings "
-    "from the legislation — do not paraphrase, summarize, or normalize punctuation. "
+    "from the legislation or its Related context — do not paraphrase, summarize, or normalize punctuation. "
     "When the primary document is not itself a law, bill, EO, or binding memo "
     "(resource lists, clearinghouses, program pages, press pages, agency implementation "
     "materials), identify any authorizing legislation, executive order, task force, or "
@@ -54,7 +54,7 @@ ANALYSIS_SYSTEM = (
     "name the parent law and its bill/cite in the summary and explain this bill in light "
     "of what the parent law already established — do not treat the trailer as inventing "
     "that program from scratch. "
-    + GENDER_RUBRIC + " "
+    + GENDER_RUBRIC + " " + EVAL_RUBRICS + " "
     "Do not invent authorizing instruments absent from the provided text. "
     "Classify document_type as exactly one of: bill, resolution, executive_order, "
     "proclamation, press_release, resource_page, plan, report, other. "
@@ -390,15 +390,14 @@ class BillAnalyzer:
             "and Related context describes that parent law, cite the parent law and bill number "
             "and summarize relative to what the parent law already established. "
             "For eval fields use exactly Yes, No, or Somewhat. "
-            f"{GENDER_RUBRIC} Related context counts toward understanding the document, "
-            "but judge the framing the primary document itself uses. "
+            f"{GENDER_RUBRIC} {EVAL_RUBRICS} "
             "When eval is No or Somewhat, set gender_inclusive_expl, centering_indigenous_voices_expl, "
             "and survivor_relative_input_expl to the literal string No or Somewhat respectively. "
             "When mechanisms_eval or prevention_efforts_eval is No, set mechanisms_expl and "
             "prevention_efforts_expl to empty arrays []. "
             "When mechanisms_eval or prevention_efforts_eval is Yes, each expl entry must be a "
-            "verbatim copy-paste substring from the primary document text above — not a summary "
-            "and not from Related context alone."
+            "verbatim copy-paste substring from the primary document text above or, when the "
+            "answer rests on the parent law, from the Related context — never a summary."
         )
 
         def _validator(data, source_text=""):
@@ -495,6 +494,20 @@ class BillAnalyzer:
                     "prevention",
                 )
             analysis, warnings = _validator(analysis.model_dump(), bill_text)
+        if (
+            analysis is not None
+            and analysis.centering_indigenous_voices_eval == EvalAnswer.NO
+            and (indigenous_sponsors or "").strip()
+            and (indigenous_sponsors or "").strip().lower() != "none identified"
+        ):
+            analysis.centering_indigenous_voices_eval = EvalAnswer.SOMEWHAT
+            analysis.centering_indigenous_voices_expl = (
+                f"Sponsored by Indigenous legislator(s) ({indigenous_sponsors.strip()}); the document "
+                "does not require consulting or cooperating with Tribes, Tribal members or survivors."
+            )
+            warnings = list(warnings) + [
+                "centering_indigenous_voices: raised to Somewhat for an Indigenous sponsor"
+            ]
         logger.info(
             "analyze_bill cache_hit=%s warnings=%s",
             cache_hit,

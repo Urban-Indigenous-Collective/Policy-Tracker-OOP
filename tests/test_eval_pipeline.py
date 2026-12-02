@@ -328,3 +328,17 @@ def test_plain_absence_typed_as_fact_is_still_an_absence():
     parsed = _claims({"claim": "The document is not a law or executive order", "type": "fact", "verdict": "supported", "evidence": ""})
     assert (parsed["claims"][0]["type"], parsed["claims"][0]["verdict"]) == ("absence", "supported")
 
+
+def test_answer_corrections_overlay_only_the_named_gold_answers(tmp_path):
+    path = tmp_path / "c.json"
+    path.write_text('{"_note": "x", "17": {"gender_inclusive": "Yes"}}')
+    items = [
+        {"role": "gold", "gold_no": "17", "human": {"gender_inclusive": "No", "mechanisms": "No"}},
+        {"role": "gold", "gold_no": "18", "human": {"gender_inclusive": "No"}},
+        {"role": "backlog", "gold_no": "17", "human": {"gender_inclusive": "No"}},
+    ]
+    out = ep.apply_answer_corrections(items, path)
+    assert out[0]["human"] == {"gender_inclusive": "Yes", "mechanisms": "No"}
+    assert out[1]["human"] == {"gender_inclusive": "No"} and out[2]["human"] == {"gender_inclusive": "No"}
+    assert ep.apply_answer_corrections(items, tmp_path / "missing.json") is items
+

@@ -72,9 +72,23 @@ def cmd_snapshot(args) -> int:
     items, counts = ep.select_work_items(
         pending, live, gold, ep.load_family_types(ROOT / "docs" / "pending_family_map.csv")
     )
+    items = ep.apply_answer_corrections(items, ROOT / "docs" / "gold_answer_corrections.json")
     (run_dir(args) / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
     logger.info("snapshot: %d pending, %d live -> %s", len(pending), len(live), counts)
     print(json.dumps(counts))
+    return 0
+
+
+def cmd_prepare_gold(args) -> int:
+    """Reviewed documents only, re-using an earlier run's saved list and answer key."""
+    import shutil
+
+    src = Path(args.out) / f"run-{args.from_run}"
+    items = [i for i in json.loads((src / "items.json").read_text()) if i["role"] == "gold"]
+    items = ep.apply_answer_corrections(items, ROOT / "docs" / "gold_answer_corrections.json")
+    (run_dir(args) / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
+    shutil.copy(src / "snapshot.json", run_dir(args) / "snapshot.json")
+    logger.info("prepare-gold: %d reviewed documents from run %s", len(items), args.from_run)
     return 0
 
 
@@ -211,7 +225,9 @@ def cmd_score(args) -> int:
         row = {"record_id": s["record_id"], "role": s["role"], "model": args.model_name, "tag": args.tag}
         started = time.monotonic()
         try:
-            user, cut1 = ep.build_rederive_user(primary, related, primary_limit=args.primary_limit)
+            user, cut1 = ep.build_rederive_user(
+                primary, related, primary_limit=args.primary_limit, sponsors=ep.sponsor_note(s)
+            )
             raw = _complete(provider, ep.REDERIVE_SYSTEM, user, ep.REDERIVE_SCHEMA)
             row["rederive_raw"] = raw
             row["rederive"] = ep.parse_rederive(raw, source)
@@ -330,7 +346,8 @@ def _human_edits(rd: Path, items: dict) -> dict[str, bool | None]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["snapshot", "reanalyze", "score", "report"])
+    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "reanalyze", "score", "report"])
+    parser.add_argument("--from-run", default="")
     parser.add_argument("--out", default=str(ROOT / "data" / "eval"))
     parser.add_argument("--run-date", default=date.today().isoformat())
     parser.add_argument("--limit", type=int, default=0)
@@ -347,7 +364,7 @@ def main() -> int:
     load_dotenv(ROOT / ".env")
     block_airtable_writes()
     sys.path.insert(0, str(ROOT / "scripts"))
-    return {"snapshot": cmd_snapshot, "reanalyze": cmd_reanalyze, "score": cmd_score, "report": cmd_report}[
+    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "reanalyze": cmd_reanalyze, "score": cmd_score, "report": cmd_report}[
         args.stage
     ](args)
 

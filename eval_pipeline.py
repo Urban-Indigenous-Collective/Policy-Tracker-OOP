@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from constants import GENDER_RUBRIC
+from constants import EVAL_RUBRICS, GENDER_RUBRIC
 
 EVAL_FIELDS: dict[str, str] = {
     "gender_inclusive": "Gender Inclusive Language?",
@@ -181,6 +181,19 @@ def load_gold_labels(path: Path | str) -> list[dict[str, Any]]:
     return out
 
 
+def apply_answer_corrections(items: list[dict[str, Any]], path: Path | str) -> list[dict[str, Any]]:
+    """Overlay answers UIC has corrected since the reviewers marked them (gold only)."""
+    try:
+        corrections = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return items
+    for item in items:
+        fixes = corrections.get(str(item.get("gold_no") or ""))
+        if item.get("role") == "gold" and isinstance(fixes, dict):
+            item["human"] = {**item.get("human", {}), **fixes}
+    return items
+
+
 def load_family_types(path: Path | str) -> dict[str, str]:
     try:
         rows = csv.DictReader(open(path, encoding="utf-8-sig"))
@@ -321,16 +334,13 @@ def latest_by_record(rows: Iterable[dict[str, Any]]) -> dict[str, dict[str, Any]
 
 REDERIVE_SYSTEM = (
     "You are an independent reviewer for Urban Indigenous Collective's MMIP policy tracker. "
-    "Read the primary document yourself and answer from it alone. Related context (parent "
-    "laws, programs) may only be used to identify which law or executive order the document "
-    "carries out — never to answer the five questions. Return only valid JSON. "
-    "Rubric for gender_inclusive: " + GENDER_RUBRIC + " "
-    "mechanisms is Yes only if the document itself sets reporting, oversight, "
-    "audit or evaluation. prevention_efforts is Yes only if the document itself sets "
-    "training, education, outreach or intervention. centering_indigenous_voices and "
-    "survivor_relative_input are Yes / No / Somewhat by what the document requires. "
-    "For every answer give evidence: a verbatim span copied from the primary document "
-    "(empty string when the answer is No because nothing applies). "
+    "Read the primary document yourself and answer from it, together with the parent law "
+    "the Related context describes when the document furthers one. The record metadata "
+    "lists Indigenous legislators who sponsored it, from UIC's roster. Return only valid "
+    "JSON. Rubric for gender_inclusive: " + GENDER_RUBRIC + " " + EVAL_RUBRICS + " "
+    "For every answer give evidence: a verbatim span copied from the primary document or, "
+    "when the answer rests on the parent law, from the Related context (empty string when "
+    "the answer is No because nothing applies, or rests only on a sponsor). "
     "law_or_eo_carried_out lists ONLY statutes or executive orders this document carries "
     "out (implements, funds, reports implementation of); a bill creating its own program "
     "carries out nothing. other_lineage lists everything else it names: initiatives, "
@@ -416,12 +426,19 @@ def _clip(text: str, limit: int) -> tuple[str, bool]:
     return text[:limit] + "\n[... truncated for context window ...]", True
 
 
-def build_rederive_user(primary: str, related: str, *, primary_limit: int, related_limit: int = 8000):
+def sponsor_note(staged: dict[str, Any]) -> str:
+    return str((staged.get("bill_data") or {}).get("Indigenous Sponsorship") or "").strip()
+
+
+def build_rederive_user(
+    primary: str, related: str, *, primary_limit: int, related_limit: int = 8000, sponsors: str = ""
+):
     p, p_cut = _clip(primary, primary_limit)
     r, _ = _clip(related, related_limit)
     user = f"Primary document:\n{p}\n"
     if r.strip():
-        user += f"\nRelated context (for identifying the law carried out only):\n{r}\n"
+        user += f"\nRelated context (the parent law or program, if any):\n{r}\n"
+    user += f"\nRecord metadata:\nIndigenous sponsors: {sponsors.strip() or 'None identified'}\n"
     return user, p_cut
 
 

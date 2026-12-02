@@ -51,6 +51,7 @@ class InstrumentKind(str, Enum):
     MEMORIAL = "memorial"
     AMENDED_STATUTE = "amended_statute"
     COMPANION = "companion"
+    PROPOSED_BILL = "proposed_bill"
     CITED = "cited"
 
 

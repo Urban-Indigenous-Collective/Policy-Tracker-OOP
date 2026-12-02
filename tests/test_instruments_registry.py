@@ -2,13 +2,13 @@
 hard-coded list — full alias/cite matching, no verb requirement, and parent chains
 (law -> EO -> initiative) resolved up to depth 2."""
 
-from instruments import InstrumentRegistry, relationship_for_mention
+from instruments import InstrumentRegistry, get_instrument_registry, relationship_for_mention
 
 
-def test_registry_loads_starting_set_all_unconfirmed():
+def test_registry_loads_starting_set_all_confirmed():
     registry = InstrumentRegistry()
     assert len(registry) >= 20
-    assert all(inst.confirmed is False for inst in registry.all())
+    assert all(inst.confirmed is True for inst in registry.all())
 
 
 def test_find_mentions_matches_bare_reference_no_verb():
@@ -95,3 +95,13 @@ def test_registry_has_reviewed_law_or_eo_parents():
     assert registry.get("vawa-2005-sec-903").kind == "law_or_eo"
     found = registry.find_mentions("Not Invisible Act of 2019 (Pub. L. 116-166), §4(c)(2)(C)")
     assert any(inst.id == "not-invisible-act-2020" for inst in found)
+
+
+def test_corrected_registry_text_is_what_the_drafter_is_told():
+    registry = get_instrument_registry()
+    savanna = registry.get("savannas-act")
+    assert "Pub. L. 116-165" in savanna.cite and "25 U.S.C." in savanna.cite
+    assert "regional MMIP response guidelines" in savanna.established
+    assert registry.get("ca-ab1854-2020").kind == "proposed_bill"
+    assert registry.get("ok-sb172-idas-law").status.startswith("Enacted")
+
