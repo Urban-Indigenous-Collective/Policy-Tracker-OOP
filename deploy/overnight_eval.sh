@@ -140,14 +140,15 @@ wait_for_nightly() {
   local start since deadline
   start=$(date -d "$RUN_DATE 02:00" +%s)
   since=$(date -d "$RUN_DATE 01:55" --iso-8601=seconds)
-  deadline=$(date -d "$RUN_DATE $NIGHTLY_DEADLINE" +%s)
+  deadline=0
+  [ "$NIGHTLY_DEADLINE" = none ] || deadline=$(date -d "$RUN_DATE $NIGHTLY_DEADLINE" +%s)
   while :; do
     if [ "$(date +%s)" -ge "$start" ] && \
        docker logs --since "$since" policy-tracker-scheduler-1 2>&1 | grep -q "Nightly pipeline finished"; then
       log "nightly finished"
       return 0
     fi
-    if [ "$(date +%s)" -ge "$deadline" ]; then
+    if [ "$NIGHTLY_DEADLINE" != none ] && [ "$(date +%s)" -ge "$deadline" ]; then
       log "nightly not finished by $NIGHTLY_DEADLINE"
       return 1
     fi
@@ -162,11 +163,11 @@ log "=== overnight eval $RUN_DATE @ $SHA ==="
 # review list with the current code and write a confirm-or-correct sheet. Qwen only; no Gemma,
 # no scoring, nothing written to Airtable. Needs FROM_RUN (an earlier run's saved list).
 if [ "${MODE:-}" = review-sheet ]; then
-  if ! wait_for_nightly; then
-    slack ":warning: $EVAL_NAME: the nightly run had not finished by $NIGHTLY_DEADLINE, so the review sheet was not built."
-    exit 0
-  fi
+  NIGHTLY_DEADLINE=none   # no cutoff: wait for the nightly however long it takes
+  slack ":clipboard: $EVAL_NAME: queued. It waits for tonight's nightly run, however long that takes, then drafts the bills and resolutions on the review list (about 15 minutes) and posts here when the sheet is ready."
+  wait_for_nightly
   qwen_healthy || { log "Qwen not healthy after the nightly"; exit 3; }
+  slack ":hourglass_flowing_sand: $EVAL_NAME: the nightly run has finished, so drafting the review list now."
   stage prepare-review --from-run "$FROM_RUN" || exit 4
   stage reanalyze || exit 5
   stage review-sheet || exit 6
