@@ -23,6 +23,10 @@ GEMMA_PRIMARY_LIMIT="${GEMMA_PRIMARY_LIMIT:-90000}"
 # SKIP_NIGHTLY_WAIT=1 skips waiting for the 2 AM run; NO_SLACK_REPORT=1 keeps the report out of Slack.
 FROM_RUN="${FROM_RUN:-}"
 EVAL_NAME="${EVAL_NAME:-Overnight eval}"
+# GEMMA_DEADLINE="YYYY-MM-DD HH:MM" (server time): the Gemma pass stops there, however far it
+# got, and Qwen comes back, so a daytime check can never overlap the 2 AM nightly. Scoring is
+# resumable, so a stopped pass can be finished later.
+GEMMA_DEADLINE="${GEMMA_DEADLINE:-}"
 NIGHTLY_DEADLINE="${NIGHTLY_DEADLINE:-08:00}"
 SWAPPED=0
 
@@ -84,6 +88,11 @@ print(len(ok - ids("score-gemma.jsonl")))
 PY
 )
   secs=$(( remaining * 90 + 2700 ))
+  if [ -n "$GEMMA_DEADLINE" ]; then
+    local cap=$(( $(date -d "$GEMMA_DEADLINE" +%s) - $(date +%s) + 600 ))
+    [ "$cap" -lt "$secs" ] && secs=$cap
+    [ "$secs" -lt 600 ] && secs=600
+  fi
   until_utc=$(date -u -d "+${secs} seconds" --iso-8601=seconds)
   until_et=$(TZ=America/New_York date -d "+${secs} seconds" '+%-I:%M %p ET')
   python3 -c 'import json,sys; print(json.dumps({"reason": sys.argv[1], "started_at": sys.argv[2], "until": sys.argv[3]}))' \
@@ -161,6 +170,13 @@ stage score --tag qwen --base-url http://host.docker.internal:8080/v1 --model-na
 log "Qwen work done"
 
 if wait_for_nightly; then
+  if [ -n "$GEMMA_DEADLINE" ] && [ "$(date +%s)" -ge "$(date -d "$GEMMA_DEADLINE" +%s)" ]; then
+    log "past the Gemma deadline ($GEMMA_DEADLINE); skipping the Gemma pass"
+    slack ":warning: $EVAL_NAME: it was too late to run the Gemma check before the nightly run, so Qwen stays up. The Gemma pass can be finished later."
+    stage report --no-slack || exit 9
+    log "=== done ==="
+    exit 0
+  fi
   log "swapping to Gemma"
   start_maintenance
   systemctl stop "$QWEN_UNIT"
@@ -169,8 +185,16 @@ if wait_for_nightly; then
   if curl -sf -m 900 http://127.0.0.1:11434/v1/chat/completions -H 'Content-Type: application/json' \
       -d "{\"model\":\"$GEMMA_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply OK\"}]}" >/dev/null; then
     log "Gemma loaded: $(ollama ps | tail -1)"
+    WATCHDOG=""
+    if [ -n "$GEMMA_DEADLINE" ]; then
+      left=$(( $(date -d "$GEMMA_DEADLINE" +%s) - $(date +%s) ))
+      [ "$left" -lt 60 ] && left=60
+      ( sleep "$left"; log "Gemma deadline $GEMMA_DEADLINE reached; stopping the Gemma pass"; docker stop -t 30 "pt-eval-score-$$" >/dev/null 2>&1 ) &
+      WATCHDOG=$!
+    fi
     LLM_MAX_CONTEXT_TOKENS=32768 stage score --tag gemma --base-url http://host.docker.internal:11434/v1 \
       --model-name "$GEMMA_MODEL" --primary-limit "$GEMMA_PRIMARY_LIMIT" || log "Gemma scoring exited non-zero"
+    [ -n "$WATCHDOG" ] && kill "$WATCHDOG" 2>/dev/null
   else
     log "Gemma failed to load; report will hold everything for missing second check"
   fi
