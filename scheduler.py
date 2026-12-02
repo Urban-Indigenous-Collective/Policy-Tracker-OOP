@@ -5,6 +5,7 @@ import logging
 import os
 import signal
 import sys
+import time
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -275,6 +276,40 @@ def run_llm_health_check(*, when: str = "nightly probe") -> None:
     merge_llm_health_report(result.to_dict())
 
 
+def wait_for_planned_llm_maintenance(max_wait_minutes: int | None = None, poll_seconds: int = 60) -> int:
+    """Hold the nightly while the LLM is deliberately offline (the overnight eval's Gemma pass).
+
+    The planned-maintenance marker expires on its own, and the wait is capped, so a stuck
+    job can delay the nightly but never block it for good. Returns seconds waited.
+    """
+    from llm.maintenance import active_maintenance, describe
+
+    if max_wait_minutes is None:
+        max_wait_minutes = int(os.getenv("NIGHTLY_MAX_MAINTENANCE_WAIT_MIN", "240"))
+    limit = max_wait_minutes * 60
+    waited = 0
+    announced = False
+    while True:
+        maintenance = active_maintenance()
+        if not maintenance:
+            break
+        if waited >= limit:
+            logger.warning("Planned LLM maintenance still active after %d min; starting the nightly anyway", max_wait_minutes)
+            break
+        if not announced:
+            announced = True
+            logger.info("Nightly pipeline deferred: %s", describe(maintenance))
+            SlackNotifier().notify_info(
+                f":hourglass_flowing_sand: Tonight's nightly run is waiting for the LLM to come back ({describe(maintenance)}). It starts automatically as soon as it does."
+            )
+        time.sleep(poll_seconds)
+        waited += poll_seconds
+    if announced:
+        logger.info("Planned maintenance over after %d s; starting the nightly", waited)
+        SlackNotifier().notify_info(":arrow_forward: The LLM is back, so the nightly run is starting now.")
+    return waited
+
+
 def run_nightly_pipeline():
     """Run discovery, status refresh, and validation refresh sequentially.
 
@@ -283,6 +318,10 @@ def run_nightly_pipeline():
     - Status refresh or validation refresh failures are logged and notified,
       but the pipeline continues with the next enabled step.
     """
+    try:
+        wait_for_planned_llm_maintenance()
+    except Exception:
+        logger.exception("Waiting for planned LLM maintenance failed; continuing nightly")
     logger.info("Starting nightly pipeline")
     try:
         run_llm_health_check(when="nightly pipeline start")

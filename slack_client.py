@@ -658,5 +658,9 @@ class SlackNotifier:
             )
         return {"blocks": blocks, "text": f"Identity mismatch: {title} ({state_full})"}
 
+    def notify_info(self, message: str) -> bool:
+        """A plain status line (no alert formatting)."""
+        return self._post({"text": message})
+
     def notify_error(self, message: str) -> bool:
         return self._post({"text": f":warning: MMIP pipeline error: {message}"})
