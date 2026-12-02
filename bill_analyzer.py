@@ -107,7 +107,17 @@ PROS_CONS_SYSTEM = (
     "that is out of scope for a document of this type. A parent-requirement gap, if "
     "stated as a con, must be phrased as: '<Instrument> requires [quote]. No such "
     "mechanism was identified in this document or the provided context.' — never as a "
-    "claim that the agency is non-compliant."
+    "claim that the agency is non-compliant. "
+    "Write the pros and cons as one whole evaluation built from the answers you are given "
+    "and, above all, the document's likely efficacy and impact: is it binding or only "
+    "symbolic, does it fund or only authorize, is anyone accountable through reports or "
+    "deadlines, and how far does it reach. When the document implements, funds or "
+    "strengthens a parent law or order (for example Savanna's Act), say so as a pro and "
+    "explain how it makes that law more effective. Every eval answered No or Somewhat "
+    "gets one line in the cons; 'does not include X' is allowed as a con. Speculation "
+    "such as 'may limit' is allowed only when tied to something the document actually "
+    "says. An Indigenous sponsor may be a pro. Never write field names such as "
+    "gender_inclusive_eval in the text."
 )
 
 ANALYSIS_SCHEMA = {

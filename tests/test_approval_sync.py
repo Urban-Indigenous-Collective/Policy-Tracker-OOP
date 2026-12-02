@@ -131,7 +131,7 @@ def test_approval_sync_maps_somewhat_off_live_select(sync):
     assert stats["approved"] == 1
     assert stats["errors"] == 0
     live = list(client.live_table.records.values())[0]["fields"]
-    assert live["Gender Inclusive Language?"] == "TBD or TCRP Specific"
+    assert live["Gender Inclusive Language?"] == "Somewhat"
     assert live["Level of Survivor / Relative Input?"] == "Somewhat"
 
 

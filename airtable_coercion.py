@@ -17,6 +17,9 @@ from airtable_schema import (
 )
 from constants import ALLOWED_CATEGORIES
 
+# Main v3 gained a "Somewhat" choice for gender-inclusive language (Dec. 2026).
+EVAL_SOMEWHAT_IN_TBD_FIELDS = {"Gender Inclusive Language?"}
+
 _ALLOWED_CATEGORY_LOOKUP = {c.lower(): c for c in ALLOWED_CATEGORIES}
 _PROGRESSION_LOOKUP = {p.lower(): p for p in PROGRESSION_CHOICES}
 _STATUS_LOOKUP = {s.lower(): s for s in STATUS_CHOICES}
@@ -47,6 +50,8 @@ def coerce_eval_value(field_name: str, value: Any) -> str:
             return "Yes"
         if lowered == "no":
             return "No"
+        if lowered == "somewhat" and field_name in EVAL_SOMEWHAT_IN_TBD_FIELDS:
+            return "Somewhat"
         return "TBD or TCRP Specific"
     if field_name in EVAL_YES_NO_SOMEWHAT_FIELDS:
         if lowered == "yes":

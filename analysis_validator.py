@@ -412,7 +412,10 @@ def validate_pros_cons(data: dict) -> Tuple[ProsConsResult, List[str]]:
         result = ProsConsResult.model_validate(data)
         result.uic_pros = [strip_preamble(item) for item in result.uic_pros]
         result.uic_cons = [strip_preamble(item) for item in result.uic_cons]
-        return result, []
+        leaked = [
+            item for item in result.uic_pros + result.uic_cons if re.search(r"\b[a-z_]+_(?:eval|expl)\b", item)
+        ]
+        return result, ([f"pros/cons mention an internal field name: {leaked[0][:80]!r}"] if leaked else [])
     except Exception as exc:
         return None, [f"Pros/cons schema validation failed: {exc}"]
 
