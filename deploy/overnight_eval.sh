@@ -38,7 +38,7 @@ exec >>"$LOG" 2>&1
 ENV_FILE="$BASE/eval.env"
 umask 077
 sed -E "s/^([A-Za-z_][A-Za-z0-9_]*)=\"(.*)\"$/\1=\2/; s/^([A-Za-z_][A-Za-z0-9_]*)='(.*)'$/\1=\2/" \
-  /opt/policy-tracker/.env > "$ENV_FILE"
+  /opt/policy-tracker/.env > "$ENV_FILE.tmp.$$" && mv "$ENV_FILE.tmp.$$" "$ENV_FILE"
 umask 022
 
 log() { echo "$(date '+%F %T') $*"; }
@@ -157,6 +157,24 @@ wait_for_nightly() {
 
 log "=== overnight eval $RUN_DATE @ $SHA ==="
 [ -d "$SRC" ] || { log "missing $SRC"; exit 2; }
+
+# MODE=review-sheet: wait for the 2 AM nightly, then draft the bills and resolutions on the
+# review list with the current code and write a confirm-or-correct sheet. Qwen only; no Gemma,
+# no scoring, nothing written to Airtable. Needs FROM_RUN (an earlier run's saved list).
+if [ "${MODE:-}" = review-sheet ]; then
+  if ! wait_for_nightly; then
+    slack ":warning: $EVAL_NAME: the nightly run had not finished by $NIGHTLY_DEADLINE, so the review sheet was not built."
+    exit 0
+  fi
+  qwen_healthy || { log "Qwen not healthy after the nightly"; exit 3; }
+  stage prepare-review --from-run "$FROM_RUN" || exit 4
+  stage reanalyze || exit 5
+  stage review-sheet || exit 6
+  log "review sheet: $OUT/run-$RUN_DATE/review-sheet-$RUN_DATE.csv"
+  slack ":clipboard: $EVAL_NAME: the confirm-or-correct sheet for the bills and resolutions on the review list is ready."
+  log "=== done ==="
+  exit 0
+fi
 qwen_healthy || { log "Qwen not healthy at start"; exit 3; }
 
 if [ -n "$FROM_RUN" ]; then stage prepare-gold --from-run "$FROM_RUN" || exit 4; else stage snapshot || exit 4; fi

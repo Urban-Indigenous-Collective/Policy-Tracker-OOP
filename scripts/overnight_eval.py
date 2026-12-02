@@ -92,6 +92,58 @@ def cmd_prepare_gold(args) -> int:
     return 0
 
 
+def _still_pending_review() -> set[str]:
+    from airtable_client import AirtableClient
+
+    client = AirtableClient()
+    return {
+        r["id"]
+        for r in client.pending_table.all()
+        if (r.get("fields") or {}).get("Review Status") == "Pending Review"
+    }
+
+
+def cmd_prepare_review(args) -> int:
+    """The review list's bills and resolutions that are still waiting for a reviewer."""
+    import csv
+    import shutil
+
+    import review_sheet
+
+    src = Path(args.out) / f"run-{args.from_run}"
+    source_items = json.loads((src / "items.json").read_text())
+    rows = list(csv.DictReader(open(ROOT / "docs" / "gold_expansion_review_list.csv", encoding="utf-8-sig")))
+    items = review_sheet.select_review_items(rows, source_items, _still_pending_review())
+    (run_dir(args) / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
+    shutil.copy(src / "snapshot.json", run_dir(args) / "snapshot.json")
+    logger.info("prepare-review: %d bills/resolutions still pending review", len(items))
+    return 0
+
+
+def cmd_review_sheet(args) -> int:
+    import review_sheet
+    from airtable_client import AirtableClient
+
+    rd = run_dir(args)
+    items = json.loads((rd / "items.json").read_text())
+    staged = ep.latest_by_record(ep.read_jsonl(rd / "staging.jsonl"))
+    snap = _read_json(rd / "snapshot.json")
+    old = {}
+    for r in snap.get("pending", []):
+        f = r.get("fields") or {}
+        old[r["id"]] = {key: f.get(col) for key, col in ep.EVAL_FIELDS.items()}
+    client = AirtableClient()
+    tables = {t.name: t.id for t in client.pending_table.base.schema().tables}
+    base = client.pending_table.base.id
+    links = {i["record_id"]: f"https://airtable.com/{base}/{tables[client.pending_table.name]}/{i['record_id']}" for i in items}
+    rows = review_sheet.build_review_rows(items, staged, old, links)
+    out = rd / f"review-sheet-{args.run_date}.csv"
+    review_sheet.write_csv(rows, out)
+    logger.info("review sheet: %d rows -> %s", len(rows), out)
+    print(out)
+    return 0
+
+
 def load_items(args) -> list[dict]:
     items = json.loads((run_dir(args) / "items.json").read_text())
     # Gold first: scoring depends on it, and it is the smallest set.
@@ -346,7 +398,7 @@ def _human_edits(rd: Path, items: dict) -> dict[str, bool | None]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "reanalyze", "score", "report"])
+    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "prepare-review", "review-sheet", "reanalyze", "score", "report"])
     parser.add_argument("--from-run", default="")
     parser.add_argument("--out", default=str(ROOT / "data" / "eval"))
     parser.add_argument("--run-date", default=date.today().isoformat())
@@ -364,7 +416,7 @@ def main() -> int:
     load_dotenv(ROOT / ".env")
     block_airtable_writes()
     sys.path.insert(0, str(ROOT / "scripts"))
-    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "reanalyze": cmd_reanalyze, "score": cmd_score, "report": cmd_report}[
+    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "report": cmd_report}[
         args.stage
     ](args)
 
