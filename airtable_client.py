@@ -2,7 +2,9 @@ import logging
 import os
 from typing import Any, Optional
 
-from pyairtable import Api, Table, retry_strategy
+from pyairtable import Api, Table
+from urllib3.exceptions import ReadTimeoutError
+from urllib3.util.retry import Retry
 
 import airtable_pace
 import automated_baseline
@@ -20,9 +22,21 @@ from airtable_fields import (
 
 logger = logging.getLogger(__name__)
 
+# (connect, read) seconds. A request Airtable never answers must fail, not hang.
+AIRTABLE_TIMEOUT = (10, 60)
+
 
 def _escape_formula_value(value: str) -> str:
     return str(value).replace("'", "\\'")
+
+
+class _NoResendRetry(Retry):
+    """Never re-send a write whose reply timed out: Airtable may already have applied it."""
+
+    def increment(self, method=None, url=None, response=None, error=None, *args, **kwargs):
+        if isinstance(error, ReadTimeoutError) and str(method).upper() not in ("GET", "HEAD"):
+            raise error
+        return super().increment(method, url, response, error, *args, **kwargs)
 
 
 def airtable_retry_strategy(total: int | None = None):
@@ -31,7 +45,7 @@ def airtable_retry_strategy(total: int | None = None):
     pyairtable's default is 5 retries at backoff_factor=0.1 (~3s total), which
     turns one 429 into a burst and then raises MaxRetryError.
     """
-    return retry_strategy(
+    return _NoResendRetry(
         status_forcelist=(429, 500, 502, 503, 504),
         backoff_factor=float(os.getenv("AIRTABLE_RETRY_BACKOFF", "2")),
         total=int(os.getenv("AIRTABLE_RETRY_TOTAL", "6")) if total is None else total,
@@ -62,7 +76,24 @@ def is_airtable_rate_limit_error(exc: BaseException | None) -> bool:
 
 
 class PacedApi(Api):
-    """Api whose every HTTP call (tables, pagination, webhooks, meta) waits on the shared pace."""
+    """Api whose every HTTP call (tables, pagination, webhooks, meta) waits on the shared pace
+    and gives up after ``timeout``.
+
+    pyairtable (3.4.2) stores ``timeout`` but never passes it to the session, so it is
+    applied here.
+    """
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault("timeout", AIRTABLE_TIMEOUT)
+        super().__init__(*args, **kwargs)
+        send = self.session.request
+
+        def request_with_timeout(method, url, *a, **kw):
+            if kw.get("timeout") is None:
+                kw["timeout"] = self.timeout
+            return send(method, url, *a, **kw)
+
+        self.session.request = request_with_timeout
 
     def request(self, method: str, url: str, *args, **kwargs) -> Any:
         if airtable_pace.pace_enabled():
@@ -87,7 +118,7 @@ class AirtableClient:
         # two independent clients doubling 429 traffic.
         self.api = PacedApi(
             api_key,
-            timeout=(10, 60),
+            timeout=AIRTABLE_TIMEOUT,
             retry_strategy=airtable_retry_strategy(retry_total),
         )
         self.live_table = self.api.table(base_id, live_table_name)

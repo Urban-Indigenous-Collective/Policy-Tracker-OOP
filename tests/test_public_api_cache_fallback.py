@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from datetime import datetime, timezone
 
 import pytest
@@ -179,3 +181,86 @@ def test_health_reports_stale_upstream(monkeypatch):
     assert body["ok"] is True
     assert body["stale"] is True
     assert body["upstreamError"] == "airtable_limit"
+
+
+@pytest.fixture
+def silent_airtable(monkeypatch):
+    """Airtable fetches block until released, like a request that never gets a reply."""
+    release = threading.Event()
+
+    def never_replies(self):
+        FakeClient.calls += 1
+        release.wait(10)
+        return [_record("late")]
+
+    def go_silent():
+        monkeypatch.setattr(FakeClient, "all_live_records", never_replies)
+
+    monkeypatch.setenv("PUBLIC_API_REFRESH_WAIT_SECONDS", "0.2")
+    monkeypatch.setenv("PUBLIC_API_COLD_WAIT_SECONDS", "0.2")
+    yield go_silent
+    release.set()
+    # Let released fetches finish here, so they cannot write into the next test's files.
+    for thread in threading.enumerate():
+        if thread.name == "public-api-refresh":
+            thread.join(5)
+
+
+def _expire():
+    cache._next_refresh_at = 0.0
+
+
+def test_silent_refresh_serves_the_older_copy(silent_airtable):
+    FakeClient.behavior = [_record("old")]
+    cache.get_snapshot()
+    silent_airtable()
+    _expire()
+
+    started = time.monotonic()
+    first = cache.get_snapshot()  # starts the refresh and gives up waiting
+    waited = time.monotonic() - started
+    started = time.monotonic()
+    others = [cache.get_snapshot() for _ in range(20)]  # do not wait at all
+
+    assert [r["id"] for r in first.records] == ["old"]
+    assert waited < 2
+    assert time.monotonic() - started < 0.1
+    assert all(snap is first for snap in others)
+    assert FakeClient.calls == 2  # one fetch in flight, not one per request
+
+
+def test_silent_cold_start_serves_the_saved_copy(silent_airtable):
+    FakeClient.behavior = [_record("saved")]
+    cache.get_snapshot()
+    cache.reset_cache_for_tests()  # restart
+    silent_airtable()
+
+    snap = cache.get_snapshot()
+
+    assert [r["id"] for r in snap.records] == ["saved"]
+    assert snap.stale and snap.upstream_error == "airtable_slow"
+
+
+def test_silent_cold_start_with_nothing_saved_fails_quickly(silent_airtable):
+    silent_airtable()
+    started = time.monotonic()
+    with pytest.raises(cache.UpstreamUnavailableError):
+        cache.get_snapshot()
+    assert time.monotonic() - started < 2
+
+
+def test_stuck_refresh_is_replaced(silent_airtable, monkeypatch):
+    FakeClient.behavior = [_record("old")]
+    cache.get_snapshot()
+    answering = FakeClient.all_live_records
+    silent_airtable()
+    _expire()
+    cache.get_snapshot()
+    monkeypatch.setattr(cache, "REFRESH_ABANDON_SECONDS", 0)
+    monkeypatch.setattr(FakeClient, "all_live_records", answering)
+    FakeClient.behavior = [_record("new")]
+    _expire()
+
+    snap = cache.get_snapshot()
+
+    assert [r["id"] for r in snap.records] == ["new"] and not snap.stale

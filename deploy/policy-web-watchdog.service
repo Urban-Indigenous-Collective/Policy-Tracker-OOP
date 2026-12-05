@@ -1,0 +1,7 @@
+[Unit]
+Description=Check the policy-tracker web service and restart it if it stops answering
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /opt/policy-tracker/deploy/web_watchdog.sh

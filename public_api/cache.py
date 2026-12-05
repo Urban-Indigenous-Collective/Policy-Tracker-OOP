@@ -26,9 +26,13 @@ from public_api.states import normalize_public_state
 
 logger = logging.getLogger(__name__)
 
-_lock = threading.Lock()
+_lock = threading.Lock()  # guards the three values below; never held across a network call
 _snapshot: "PublicSnapshot | None" = None
 _next_refresh_at = 0.0  # time.monotonic(); failed refreshes also wait a full TTL
+_refresh: "_Refresh | None" = None
+
+# A refresh older than this is presumed stuck and a new one may start.
+REFRESH_ABANDON_SECONDS = 180
 
 
 def cache_ttl_seconds() -> int:
@@ -43,6 +47,16 @@ def airtable_retry_total() -> int:
     # Requests block on this fetch; Airtable's default 6 backoff retries take ~2 minutes,
     # past nginx's 60s timeout. A billing-limit 429 never clears by retrying anyway.
     return max(0, int(os.getenv("PUBLIC_API_AIRTABLE_RETRY_TOTAL", "1")))
+
+
+def refresh_wait_seconds() -> float:
+    """How long the request that starts a refresh waits before serving the older copy."""
+    return max(0.0, float(os.getenv("PUBLIC_API_REFRESH_WAIT_SECONDS", "8")))
+
+
+def cold_wait_seconds() -> float:
+    """How long a request waits when there is no copy to serve at all (under nginx's 60s)."""
+    return max(0.0, float(os.getenv("PUBLIC_API_COLD_WAIT_SECONDS", "45")))
 
 
 def snapshot_path() -> Path:
@@ -184,36 +198,97 @@ class UpstreamUnavailableError(Exception):
     pass
 
 
-def get_snapshot(*, force: bool = False) -> PublicSnapshot:
-    global _snapshot, _next_refresh_at
-    ttl = cache_ttl_seconds()
+class _Refresh:
+    def __init__(self) -> None:
+        self.done = threading.Event()
+        self.error: Exception | None = None
+        self.started = time.monotonic()
 
+
+def _fall_back_to_stale(reason: str) -> PublicSnapshot | None:
+    """The last good data, marked stale. Caller holds ``_lock``."""
+    global _snapshot
+    if not stale_on_error():
+        return None
+    if _snapshot is None:
+        _snapshot = _load_persisted()
+    if _snapshot is not None:
+        _snapshot.stale = True
+        _snapshot.upstream_error = reason
+    return _snapshot
+
+
+def _run_refresh(refresh: _Refresh) -> None:
+    global _snapshot, _next_refresh_at
+    try:
+        fresh = _fetch_from_airtable()
+        with _lock:
+            if _refresh is refresh:
+                _snapshot = fresh
+                _next_refresh_at = time.monotonic() + cache_ttl_seconds()
+    except Exception as exc:
+        with _lock:
+            if _refresh is refresh:
+                # Back off a full TTL so every request does not re-hit a failing Airtable.
+                _next_refresh_at = time.monotonic() + cache_ttl_seconds()
+                refresh.error = exc
+                limited = is_airtable_rate_limit_error(exc)
+                if _fall_back_to_stale("airtable_limit" if limited else type(exc).__name__):
+                    logger.warning("public_api cache refresh failed, serving stale: %s", exc)
+    finally:
+        refresh.done.set()
+
+
+def get_snapshot(*, force: bool = False) -> PublicSnapshot:
+    """The current public data.
+
+    Airtable is fetched on a background thread, one fetch at a time. Only the request
+    that starts a refresh waits for it, and not for long; every other request gets the
+    copy already in memory, so a slow or silent Airtable cannot tie up the web server.
+    """
+    global _refresh
     with _lock:
         if not force and _snapshot is not None and time.monotonic() < _next_refresh_at:
             return _snapshot
-        try:
-            _snapshot = _fetch_from_airtable()
-            _next_refresh_at = time.monotonic() + ttl
-            return _snapshot
-        except Exception as exc:
-            limited = is_airtable_rate_limit_error(exc)
-            # Back off a full TTL so every request does not re-hit a failing Airtable.
-            _next_refresh_at = time.monotonic() + ttl
-            if stale_on_error():
-                if _snapshot is None:
-                    _snapshot = _load_persisted()
-                if _snapshot is not None:
-                    _snapshot.stale = True
-                    _snapshot.upstream_error = "airtable_limit" if limited else type(exc).__name__
-                    logger.warning("public_api cache refresh failed, serving stale: %s", exc)
-                    return _snapshot
-            if limited:
-                raise UpstreamUnavailableError("Airtable rate limit") from exc
-            raise UpstreamUnavailableError(str(exc)) from exc
+        refresh = _refresh
+        starting = (
+            refresh is None
+            or refresh.done.is_set()
+            or time.monotonic() - refresh.started > REFRESH_ABANDON_SECONDS
+        )
+        if starting:
+            refresh = _refresh = _Refresh()
+            threading.Thread(
+                target=_run_refresh, args=(refresh,), name="public-api-refresh", daemon=True
+            ).start()
+        have = _snapshot
+    if have is not None and not starting and not force:
+        return have
+
+    has_fallback = have is not None or (stale_on_error() and snapshot_path().is_file())
+    finished = refresh.done.wait(refresh_wait_seconds() if has_fallback else cold_wait_seconds())
+
+    with _lock:
+        if not finished:
+            if _snapshot is not None:
+                return _snapshot
+            snapshot = _fall_back_to_stale("airtable_slow")
+            if snapshot is not None:
+                return snapshot
+            raise UpstreamUnavailableError("Airtable has not replied yet")
+        error = refresh.error
+        if error is not None and (not stale_on_error() or _snapshot is None):
+            if is_airtable_rate_limit_error(error):
+                raise UpstreamUnavailableError("Airtable rate limit") from error
+            raise UpstreamUnavailableError(str(error)) from error
+        if _snapshot is None:
+            raise UpstreamUnavailableError("Public data is not available yet")
+        return _snapshot
 
 
 def reset_cache_for_tests() -> None:
-    global _snapshot, _next_refresh_at
+    global _snapshot, _next_refresh_at, _refresh
     with _lock:
         _snapshot = None
         _next_refresh_at = 0.0
+        _refresh = None
