@@ -70,6 +70,7 @@ export type PublicBill = {
   preventionEfforts?: string;
   survivorRelativeInput?: string;
   centeringIndigenousVoices?: string;
+  indigenousRepresentationRequired?: string;
   /** True when Main v3 Indigenous Sponsorship text is present. */
   hasIndigenousSponsorship?: boolean;
   uicPros?: string;
@@ -81,6 +82,7 @@ export type PublicBill = {
   preventionEffortsJustification?: string;
   survivorRelativeInputJustification?: string;
   centeringIndigenousVoicesJustification?: string;
+  indigenousRepresentationRequiredJustification?: string;
 };
 
 export type PublicStateBillsResponse = {

@@ -89,6 +89,8 @@ def _analysis_from_fields(fields: dict) -> dict:
             fields.get("Level of Survivor / Relative Input?")
         ),
         "survivor_relative_input_expl": str(fields.get("Level of Survivor / Relative Input") or ""),
+        "indigenous_representation_eval": str(fields.get("Indigenous Representation Required?") or ""),
+        "indigenous_representation_expl": str(fields.get("Indigenous Representation Required") or ""),
         "categories": categories or ["Taskforce"],
     }
 
@@ -172,6 +174,15 @@ def _airtable_updates_from_compiled(compiled: dict) -> dict:
         "Centering of Indigenous Voices": compiled.get("centering_indigenous_voices_expl", ""),
         "Level of Survivor / Relative Input?": compiled.get("survivor_relative_input_eval", ""),
         "Level of Survivor / Relative Input": compiled.get("survivor_relative_input_expl", ""),
+        # Only written when assessed, so older records stay blank rather than "No".
+        **(
+            {
+                "Indigenous Representation Required?": compiled["indigenous_representation_eval"],
+                "Indigenous Representation Required": compiled.get("indigenous_representation_expl", ""),
+            }
+            if compiled.get("indigenous_representation_eval")
+            else {}
+        ),
         "Categories": compiled.get("categories_eval", ""),
         "UIC Pros": compiled.get("uic_pros", ""),
         "UIC Cons": compiled.get("uic_cons", ""),

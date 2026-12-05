@@ -139,6 +139,8 @@ ANALYSIS_SCHEMA = {
     "centering_indigenous_voices_expl": "string",
     "survivor_relative_input_eval": "Yes | No | Somewhat",
     "survivor_relative_input_expl": "string",
+    "indigenous_representation_eval": "Yes | No | Somewhat",
+    "indigenous_representation_expl": "string (when Yes, quote the text that creates the seat; when Somewhat, quote it and say why it is not guaranteed)",
     "categories": ALLOWED_CATEGORIES,
     "document_type": [
         "bill",
@@ -401,8 +403,14 @@ class BillAnalyzer:
             "and summarize relative to what the parent law already established. "
             "For eval fields use exactly Yes, No, or Somewhat. "
             f"{GENDER_RUBRIC} {EVAL_RUBRICS} "
-            "When eval is No or Somewhat, set gender_inclusive_expl, centering_indigenous_voices_expl, "
-            "and survivor_relative_input_expl to the literal string No or Somewhat respectively. "
+            "When eval is No, set gender_inclusive_expl, centering_indigenous_voices_expl and "
+            "survivor_relative_input_expl to the literal string No, and when "
+            "indigenous_representation_eval is No set indigenous_representation_expl to No. "
+            "When eval is Somewhat, the matching expl says in one or two sentences what the "
+            "document does include and the exact limit that keeps it from Yes, for example "
+            "'Only four of the seven listed member types are required, so the survivor seat "
+            "is optional.' or 'The victim advocate seat does not have to be held by a "
+            "survivor or relative.' Never write only the word Somewhat. "
             "When mechanisms_eval or prevention_efforts_eval is No, set mechanisms_expl and "
             "prevention_efforts_expl to empty arrays []. "
             "When mechanisms_eval or prevention_efforts_eval is Yes, each expl entry must be a "
@@ -518,6 +526,23 @@ class BillAnalyzer:
             warnings = list(warnings) + [
                 "centering_indigenous_voices: raised to Somewhat for an Indigenous sponsor"
             ]
+        if analysis is not None:
+            warnings = list(warnings) + [
+                f"{key}: Somewhat without a reason"
+                for key in ("gender_inclusive", "centering_indigenous_voices", "survivor_relative_input", "indigenous_representation")
+                if getattr(analysis, f"{key}_eval") == EvalAnswer.SOMEWHAT
+                and getattr(analysis, f"{key}_expl").strip().rstrip(".").lower() in ("", "somewhat")
+            ]
+        if analysis is not None and analysis.survivor_relative_input_eval != EvalAnswer.YES:
+            from analysis_context import needs_attendance_check
+
+            if needs_attendance_check(bill_text, related_context, analysis.document_type.value):
+                warnings = list(warnings) + [
+                    "verify_attendance: reports a meeting; check another official account for "
+                    "whether survivors or relatives attended"
+                ]
+        if analysis is not None and analysis.indigenous_representation_eval is None:
+            warnings = list(warnings) + ["indigenous_representation: not answered; left blank"]
         logger.info(
             "analyze_bill cache_hit=%s warnings=%s",
             cache_hit,
@@ -562,6 +587,12 @@ class BillAnalyzer:
             "centering_indigenous_voices_expl": analysis.centering_indigenous_voices_expl,
             "survivor_relative_input_eval": analysis.survivor_relative_input_eval.value,
             "survivor_relative_input_expl": analysis.survivor_relative_input_expl,
+            "indigenous_representation_eval": (
+                analysis.indigenous_representation_eval.value
+                if analysis.indigenous_representation_eval
+                else ""
+            ),
+            "indigenous_representation_expl": analysis.indigenous_representation_expl,
             "categories": analysis.categories,
             # G7: document_type + authorizing_instruments so an implementation page
             # isn't critiqued as if it were the law itself.

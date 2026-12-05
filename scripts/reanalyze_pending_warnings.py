@@ -60,6 +60,8 @@ _ANALYSIS_UPDATE_FIELDS = (
     "Level of Survivor / Relative Input",
     "Centering of Indigenous Voices?",
     "Centering of Indigenous Voices",
+    "Indigenous Representation Required?",
+    "Indigenous Representation Required",
     "Sponsors of the Legislation",
     "Indigenous Sponsorship",
     "Session",

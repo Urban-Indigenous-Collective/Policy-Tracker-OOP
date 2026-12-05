@@ -7,7 +7,9 @@ Act) without restating what that law established — Airtable summaries fill tha
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
@@ -156,6 +158,9 @@ def state_from_bill_url(url: str) -> str | None:
     return m.group(1).upper() if m else None
 
 
+MAX_PARENT_EXCERPT_CHARS = 4500
+
+
 def format_named_law_context(entries: list[dict[str, Any]]) -> str:
     """Format Airtable (or similar) parent-law rows for the analysis prompt."""
     blocks: list[str] = []
@@ -170,6 +175,9 @@ def format_named_law_context(entries: list[dict[str, Any]]) -> str:
         header_parts = [p for p in (name, bill_number, state, status) if p]
         header = " | ".join(header_parts) if header_parts else "Related prior law"
         body = summary[:4000] if summary else "(no summary on file)"
+        excerpts = " [...] ".join(entry.get("excerpts") or [])[:MAX_PARENT_EXCERPT_CHARS]
+        if excerpts:
+            body += f"\nWording of this law (verbatim excerpts): {excerpts}"
         blocks.append(f"{header}\n{body}")
     return "\n\n".join(blocks)
 
@@ -216,3 +224,39 @@ def expanded_gender_framing(*texts: str) -> str:
 def has_expanded_gender_framing(*texts: str) -> bool:
     """True when text has moved past women-only framing (UIC: gender-inclusive)."""
     return bool(expanded_gender_framing(*texts))
+
+
+COMPANION_SOURCES_PATH = Path(__file__).resolve().parent / "companion_sources.json"
+COMPANION_HEADING = (
+    "Verified official accounts of this same event (checked by UIC; read them together "
+    "with the document):"
+)
+
+
+def companion_source_context(url: str, path: Path | str | None = None) -> str:
+    """Other official accounts a person has verified, e.g. who attended a meeting."""
+    key = (url or "").split("#")[0].rstrip("/")
+    try:
+        entries = json.loads(Path(path or COMPANION_SOURCES_PATH).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    for entry in entries:
+        if str(entry.get("document_url") or "").rstrip("/") != key:
+            continue
+        lines = [
+            f"- {s.get('title')} ({s.get('url')}): \"{s.get('quote')}\""
+            for s in entry.get("sources") or []
+            if s.get("quote")
+        ]
+        return "\n".join([COMPANION_HEADING, *lines]) if lines else ""
+    return ""
+
+
+_CONVENING_RE = re.compile(r"\b(round[- ]?table|listening session|summit|convened|convening)\b", re.I)
+
+
+def needs_attendance_check(text: str, related_context: str, document_type: str) -> bool:
+    """A report of a meeting, with no verified account of who attended."""
+    if document_type in ("bill", "resolution", "executive_order"):
+        return False
+    return bool(_CONVENING_RE.search(text or "")) and COMPANION_HEADING not in (related_context or "")

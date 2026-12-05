@@ -25,6 +25,8 @@ BILL_FIELD_NAMES = [
     "Level of Survivor / Relative Input",
     "Centering of Indigenous Voices?",
     "Centering of Indigenous Voices",
+    "Indigenous Representation Required?",
+    "Indigenous Representation Required",
     "Sponsors",
     "Indigenous Sponsorship",
     "Session",

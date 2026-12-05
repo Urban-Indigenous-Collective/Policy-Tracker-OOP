@@ -90,6 +90,8 @@ PENDING_FIELDS = [
     {"name": "Level of Survivor / Relative Input", "type": "multilineText"},
     {"name": "Centering of Indigenous Voices?", **YES_NO_SOMEWHAT},
     {"name": "Centering of Indigenous Voices", "type": "multilineText"},
+    {"name": "Indigenous Representation Required?", **YES_NO_SOMEWHAT},
+    {"name": "Indigenous Representation Required", "type": "multilineText"},
     {"name": "Sponsors", "type": "multilineText"},
     {"name": "Indigenous Sponsorship", "type": "multilineText"},
     {"name": "Session", "type": "singleLineText"},

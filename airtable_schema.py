@@ -31,7 +31,11 @@ EVAL_TBD_FIELDS = {
     "Prevention Efforts?",
 }
 
+# Written only when answered; a record never assessed stays blank.
+EVAL_OPTIONAL_FIELDS = {"Indigenous Representation Required?", "Indigenous Representation Required"}
+
 EVAL_YES_NO_SOMEWHAT_FIELDS = {
+    "Indigenous Representation Required?",
     "Level of Survivor / Relative Input?",
     "Centering of Indigenous Voices?",
 }
@@ -69,6 +73,8 @@ BILL_FIELD_NAMES = [
     "Level of Survivor / Relative Input",
     "Centering of Indigenous Voices?",
     "Centering of Indigenous Voices",
+    "Indigenous Representation Required?",
+    "Indigenous Representation Required",
     "Sponsors of the Legislation",
     "Indigenous Sponsorship",
     "Session",
@@ -136,6 +142,8 @@ def bill_field_defs() -> list[dict]:
         {"name": "Level of Survivor / Relative Input", "type": "multilineText"},
         {"name": "Centering of Indigenous Voices?", **_single_select(["Yes", "Somewhat", "No"])},
         {"name": "Centering of Indigenous Voices", "type": "multilineText"},
+        {"name": "Indigenous Representation Required?", **_single_select(["Yes", "No", "Somewhat"])},
+        {"name": "Indigenous Representation Required", "type": "multilineText"},
         {"name": "Sponsors of the Legislation", "type": "multilineText"},
         {"name": "Indigenous Sponsorship", "type": "multilineText"},
         {"name": "Session", "type": "singleLineText"},

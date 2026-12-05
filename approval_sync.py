@@ -24,6 +24,7 @@ from airtable_fields import (
 from airtable_schema import (
     BILL_FIELD_NAMES as LIVE_BILL_FIELD_NAMES,
     DISCOVERY_METADATA_FIELD_NAMES,
+    EVAL_OPTIONAL_FIELDS,
     LEGACY_FIELD_RENAMES,
     PENDING_ONLY_FIELD_NAMES,
     SOURCE_CHOICES,
@@ -52,7 +53,9 @@ def _coerce_live_selects(fields: dict[str, Any]) -> dict[str, Any]:
     """
     out = dict(fields)
     for key, value in list(out.items()):
-        if str(key).endswith("?"):
+        if key in EVAL_OPTIONAL_FIELDS and not str(value or "").strip():
+            out.pop(key)
+        elif str(key).endswith("?"):
             out[key] = coerce_eval_value(key, value)
         elif key == "Status":
             out[key] = coerce_status(value)

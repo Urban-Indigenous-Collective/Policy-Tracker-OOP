@@ -33,6 +33,7 @@ ANALYSIS_FIELDS = (
     "Prevention Efforts?", "Prevention Efforts",
     "Level of Survivor / Relative Input?", "Level of Survivor / Relative Input",
     "Centering of Indigenous Voices?", "Centering of Indigenous Voices",
+    "Indigenous Representation Required?", "Indigenous Representation Required",
     "Categories", "Validation Warnings",
 )
 

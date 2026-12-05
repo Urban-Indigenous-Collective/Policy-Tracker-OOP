@@ -52,4 +52,4 @@ def test_rows_show_answer_quote_and_what_changed(tmp_path):
     rs.write_csv(rows, out)
     header = next(csv.reader(open(out, encoding="utf-8-sig")))
     assert header[:5] == ["Priority", "Type", "State", "Bill", "Title"]
-    assert header.index("All five answers OK? (Y/N)") < header.index("Gender inclusive language: proposed")
+    assert header.index("All answers OK? (Y/N)") < header.index("Gender inclusive language: proposed")

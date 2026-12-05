@@ -11,6 +11,7 @@ from airtable_schema import (
     BILL_FIELD_NAMES,
     PROGRESSION_CHOICES,
     STATUS_CHOICES,
+    EVAL_OPTIONAL_FIELDS,
     EVAL_TBD_FIELDS,
     EVAL_YES_NO_SOMEWHAT_FIELDS,
     LEGACY_FIELD_RENAMES,
@@ -191,6 +192,8 @@ def coerce_bill_fields(data: dict[str, Any]) -> dict[str, Any]:
 
     for key in BILL_FIELD_NAMES:
         value = merged.get(key, "")
+        if key in EVAL_OPTIONAL_FIELDS and not str(value or "").strip():
+            continue
         if key == "Status":
             out[key] = coerce_status(value)
         elif key == "Progression":

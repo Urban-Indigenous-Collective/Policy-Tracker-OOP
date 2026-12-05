@@ -22,6 +22,7 @@ EVAL_FIELDS: dict[str, str] = {
     "prevention_efforts": "Prevention Efforts?",
     "centering_indigenous_voices": "Centering of Indigenous Voices?",
     "survivor_relative_input": "Level of Survivor / Relative Input?",
+    "indigenous_representation": "Indigenous Representation Required?",
 }
 
 RELEASE_TYPES = ("bill", "resolution")
@@ -354,6 +355,7 @@ REDERIVE_SCHEMA = {
     "prevention_efforts": {"answer": "Yes | No", "evidence": "verbatim span or ''"},
     "centering_indigenous_voices": {"answer": "Yes | No | Somewhat", "evidence": "verbatim span or ''"},
     "survivor_relative_input": {"answer": "Yes | No | Somewhat", "evidence": "verbatim span or ''"},
+    "indigenous_representation": {"answer": "Yes | No | Somewhat", "evidence": "verbatim span or ''"},
     "categories": ["Taskforce | Day of Recognition | US Law Enforcement | Tribal Law Enforcement | Data Collection | MMIP Relatives"],
     "document_type": "bill | resolution | executive_order | proclamation | press_release | resource_page | plan | report | other",
     "law_or_eo_carried_out": [{"name": "string", "cite": "string", "evidence": "verbatim span"}],
@@ -431,7 +433,7 @@ def sponsor_note(staged: dict[str, Any]) -> str:
 
 
 def build_rederive_user(
-    primary: str, related: str, *, primary_limit: int, related_limit: int = 8000, sponsors: str = ""
+    primary: str, related: str, *, primary_limit: int, related_limit: int = 24000, sponsors: str = ""
 ):
     p, p_cut = _clip(primary, primary_limit)
     r, _ = _clip(related, related_limit)
@@ -444,7 +446,7 @@ def build_rederive_user(
 
 def build_claimcheck_user(staged: dict[str, Any], primary: str, related: str, *, primary_limit: int):
     p, p_cut = _clip(primary, primary_limit)
-    r, _ = _clip(related, 8000)
+    r, _ = _clip(related, 24000)
     compiled = staged.get("compiled") or {}
     draft = (
         f"Summary:\n{compiled.get('chat_summary') or ''}\n\n"
@@ -782,8 +784,8 @@ def suggest_fixes(gold_rows: list[dict[str, Any]]) -> list[str]:
 _FIX_HINT = {
     ("gender_inclusive", "Yes", "No"): "framing is still women-only; a passing mention of other people does not expand it.",
     ("gender_inclusive", "No", "Yes"): "Persons, People, Relatives and Two-Spirit framing all count as inclusive.",
-    ("mechanisms", "Yes", "No"): "require a reporting/oversight duty the document itself imposes; a parent law's duty does not count.",
+    ("mechanisms", "Yes", "No"): "require a reporting, oversight or evaluation duty, or a report a resolution asks for; a parent law counts only under the parent rule.",
     ("mechanisms", "No", "Yes"): "list reporting-to-legislature and data-collection duties as mechanisms explicitly.",
-    ("prevention_efforts", "Yes", "No"): "awareness days and statements are not prevention programs unless they fund or require one.",
-    ("prevention_efforts", "No", "Yes"): "count training and education mandates as prevention.",
+    ("prevention_efforts", "Yes", "No"): "awareness days and general statements are not prevention; require training, a prevention charge or a concrete requested action.",
+    ("prevention_efforts", "No", "Yes"): "count training and education mandates, prevention charges and concrete requested actions as prevention.",
 }

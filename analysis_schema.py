@@ -141,6 +141,9 @@ class BillAnalysis(BaseModel):
     centering_indigenous_voices_expl: str = ""
     survivor_relative_input_eval: EvalAnswer
     survivor_relative_input_expl: str = ""
+    # None = not assessed (older analyses, or the model skipped it). Never read as No.
+    indigenous_representation_eval: Optional[EvalAnswer] = None
+    indigenous_representation_expl: str = ""
     categories: List[str] = Field(default_factory=list)
     document_type: DocumentType = DocumentType.OTHER
     authorizing_instruments: List[AuthorizingInstrument] = Field(default_factory=list)
@@ -203,6 +206,16 @@ class BillAnalysis(BaseModel):
         if lowered == "somewhat":
             return EvalAnswer.SOMEWHAT
         return EvalAnswer.NO
+
+    @field_validator("indigenous_representation_eval", mode="before")
+    @classmethod
+    def normalize_representation(cls, value):
+        text = str(value or "").strip().rstrip(".").lower()
+        if not text:
+            return None
+        if text == "somewhat":
+            return EvalAnswer.SOMEWHAT
+        return EvalAnswer.YES if text == "yes" else EvalAnswer.NO
 
     @field_validator("mechanisms_expl", "prevention_efforts_expl", mode="before")
     @classmethod

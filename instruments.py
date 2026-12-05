@@ -71,6 +71,9 @@ class Instrument:
     # §1b: law_or_eo | administrative | plan | memorial | amended_statute |
     # companion | cited. Only law_or_eo carries checkable requirements (S2).
     kind: str = "cited"
+    # Wording copied from the law itself (membership, consultation, input, duties), so
+    # the analysis does not depend on the human-written summary having mentioned it.
+    text_excerpts: tuple[str, ...] = ()
 
 
 def _compile_alias_pattern(alias: str) -> re.Pattern[str] | None:
@@ -138,6 +141,11 @@ class InstrumentRegistry:
                 source_url=str(entry.get("source_url") or ""),
                 confirmed=bool(entry.get("confirmed", False)),
                 kind=str(entry.get("kind") or "cited"),
+                text_excerpts=tuple(
+                    str(x.get("quote") or "").strip()
+                    for x in (entry.get("text_excerpts") or [])
+                    if isinstance(x, dict) and str(x.get("quote") or "").strip()
+                ),
             )
             self._instruments[inst.id] = inst
             seen_aliases: set[str] = set()

@@ -62,6 +62,7 @@ def record_to_bill_dto(record: dict[str, Any], *, include_analysis: bool = False
         "preventionEfforts": _eval_answer(fields, "Prevention Efforts?"),
         "survivorRelativeInput": _eval_answer(fields, "Level of Survivor / Relative Input?"),
         "centeringIndigenousVoices": _eval_answer(fields, "Centering of Indigenous Voices?"),
+        "indigenousRepresentationRequired": _eval_answer(fields, "Indigenous Representation Required?"),
         "hasIndigenousSponsorship": _has_indigenous_sponsorship(fields),
     }
     if isinstance(dto["categories"], str):
@@ -85,6 +86,9 @@ def record_to_bill_dto(record: dict[str, Any], *, include_analysis: bool = False
         ).strip()
         dto["centeringIndigenousVoicesJustification"] = str(
             _field(fields, "Centering of Indigenous Voices") or ""
+        ).strip()
+        dto["indigenousRepresentationRequiredJustification"] = str(
+            _field(fields, "Indigenous Representation Required") or ""
         ).strip()
 
     return dto

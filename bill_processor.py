@@ -95,8 +95,13 @@ class BillProcessor:
         state: str | None = None,
         exclude_bill_number: str | None = None,
     ) -> str:
-        """Combine .gov parent-page and named prior-law Airtable context."""
+        """Combine verified companion accounts, .gov parent-page and named prior-law context."""
+        from analysis_context import companion_source_context
+
         chunks: list[str] = []
+        companion = companion_source_context(url)
+        if companion:
+            chunks.append(companion)
         if self.gov_processor.is_gov_url(url):
             program = self._load_related_program_context(url, primary_text)
             if program:
@@ -208,6 +213,7 @@ class BillProcessor:
                     else inst.established
                 ),
                 "url": inst.source_url,
+                "excerpts": list(inst.text_excerpts),
             }
             for inst in instruments
             if inst.established or inst.cite
@@ -602,6 +608,12 @@ class BillProcessor:
                 "Centering of Indigenous Voices": bill_info.get(
                     "centering_indigenous_voices_expl", ""
                 ),
+                "Indigenous Representation Required?": bill_info.get(
+                    "indigenous_representation_eval", ""
+                ),
+                "Indigenous Representation Required": bill_info.get(
+                    "indigenous_representation_expl", ""
+                ),
                 "Sponsors of the Legislation": self.compiled_bill.get(
                     "bill_sponsors", "Executive Order"
                 ),
@@ -670,6 +682,8 @@ class BillProcessor:
             "centering_indigenous_voices_expl",
             "survivor_relative_input_eval",
             "survivor_relative_input_expl",
+            "indigenous_representation_eval",
+            "indigenous_representation_expl",
             "categories_eval",
             "uic_pros",
             "uic_cons",

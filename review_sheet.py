@@ -17,10 +17,11 @@ QUESTION_LABELS = {
     "prevention_efforts": "Prevention efforts",
     "centering_indigenous_voices": "Centering Indigenous voices",
     "survivor_relative_input": "Survivor / relative input",
+    "indigenous_representation": "Indigenous representation required",
 }
 RELEASE_TYPES = ("bill", "resolution")
 
-REVIEWER_COLUMNS = ["All five answers OK? (Y/N)", "Corrections (question: right answer)", "Notes"]
+REVIEWER_COLUMNS = ["All answers OK? (Y/N)", "Corrections (question: right answer)", "Notes"]
 
 
 def select_review_items(

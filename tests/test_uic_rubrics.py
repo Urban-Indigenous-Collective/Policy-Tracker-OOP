@@ -9,6 +9,7 @@ from constants import (
     MECHANISMS_RUBRIC,
     PARENT_RULE,
     PREVENTION_RUBRIC,
+    REPRESENTATION_RUBRIC,
     SUMMARY_RULE,
     SURVIVOR_RUBRIC,
 )
@@ -26,7 +27,7 @@ def _run(sponsors="", related="", **payload):
 
 
 def test_every_rule_is_in_the_drafting_and_recheck_prompts():
-    for rule in (CENTERING_RUBRIC, SURVIVOR_RUBRIC, MECHANISMS_RUBRIC, PREVENTION_RUBRIC, PARENT_RULE, CATEGORY_RUBRIC, SUMMARY_RULE):
+    for rule in (CENTERING_RUBRIC, SURVIVOR_RUBRIC, REPRESENTATION_RUBRIC, MECHANISMS_RUBRIC, PREVENTION_RUBRIC, PARENT_RULE, CATEGORY_RUBRIC, SUMMARY_RULE):
         assert rule in ANALYSIS_SYSTEM
         assert rule in ep.REDERIVE_SYSTEM
 
@@ -101,3 +102,12 @@ def test_pros_cons_with_internal_field_names_are_flagged():
     assert warnings and "internal field name" in warnings[0]
     assert validate_pros_cons({"uic_pros": ["Funds training."], "uic_cons": ["No survivor input."]})[1] == []
 
+
+
+def test_somewhat_must_say_why():
+    reason = "Only four of the seven listed member types are required, so the survivor seat is optional."
+    analysis, warnings, provider = _run(survivor_relative_input_eval="Somewhat", survivor_relative_input_expl=reason)
+    assert analysis.survivor_relative_input_expl == reason
+    assert not any("without a reason" in w for w in warnings)
+    _, warnings, _ = _run(survivor_relative_input_eval="Somewhat", survivor_relative_input_expl="Somewhat")
+    assert "survivor_relative_input: Somewhat without a reason" in warnings

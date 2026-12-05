@@ -37,6 +37,13 @@ export const DRAWER_EVAL_FILTERS = [
     justificationKey: "centeringIndigenousVoicesJustification",
     justificationLabel: "Centering Indigenous voices justification",
   },
+  {
+    key: "indigenousRepresentationRequired",
+    label: "Indigenous representation required",
+    airtable: "Indigenous Representation Required?",
+    justificationKey: "indigenousRepresentationRequiredJustification",
+    justificationLabel: "Indigenous representation justification",
+  },
 ] as const;
 
 export type DrawerEvalFilterKey = (typeof DRAWER_EVAL_FILTERS)[number]["key"];

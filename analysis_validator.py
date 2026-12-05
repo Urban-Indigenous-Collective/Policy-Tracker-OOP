@@ -385,6 +385,10 @@ def validate_bill_analysis(
     analysis.survivor_relative_input_expl = normalize_expl_for_eval(
         analysis.survivor_relative_input_eval, analysis.survivor_relative_input_expl
     )
+    if analysis.indigenous_representation_eval is not None:
+        analysis.indigenous_representation_expl = normalize_expl_for_eval(
+            analysis.indigenous_representation_eval, analysis.indigenous_representation_expl
+        )
     analysis.summary = strip_preamble(analysis.summary)
 
     return analysis, warnings
@@ -531,6 +535,12 @@ def analysis_to_compiled_fields(analysis: BillAnalysis, pros_cons: ProsConsResul
         "centering_indigenous_voices_expl": analysis.centering_indigenous_voices_expl,
         "survivor_relative_input_eval": analysis.survivor_relative_input_eval.value,
         "survivor_relative_input_expl": analysis.survivor_relative_input_expl,
+        "indigenous_representation_eval": (
+            analysis.indigenous_representation_eval.value
+            if analysis.indigenous_representation_eval
+            else ""
+        ),
+        "indigenous_representation_expl": analysis.indigenous_representation_expl,
         "categories_eval": ", ".join(analysis.categories),
         "uic_pros": format_numbered_list(pros_cons.uic_pros),
         "uic_cons": format_numbered_list(pros_cons.uic_cons),
