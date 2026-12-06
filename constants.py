@@ -1,7 +1,7 @@
 # S3: human label only — the part someone actually chooses. The operative cache-busting
 # value is ``bill_analyzer.PROMPT_VERSION``, which appends a hash of every prompt string
 # and schema so an edited prompt busts the cache even if nobody remembers to bump this.
-PROMPT_VERSION_LABEL = "v11-blind-review-rulings"
+PROMPT_VERSION_LABEL = "v12-narrowed-rulings"
 
 # UIC's rule for "Gender Inclusive Language?" (confirmed 2026-12-01). One wording, used
 # by the drafter and by the independent re-check so they cannot drift apart.
@@ -42,7 +42,9 @@ CENTERING_RUBRIC = (
     "document judge the resolving clauses: a whereas that says consultation is necessary, "
     "or that describes someone else's consultation, is background and does not count. A "
     "required consultation with a state office devoted to missing and murdered Indigenous "
-    "relatives is Somewhat when its governing law only lets it coordinate with Tribes."
+    "relatives is Somewhat when its governing law only lets it coordinate with Tribes. That "
+    "exception covers only such a missing and murdered office; a required consultation or "
+    "partnership with an Indian affairs commission or council is still Yes."
 )
 SURVIVOR_RUBRIC = (
     "Survivor / relative input asks whether people who have lived it, survivors and "
@@ -66,9 +68,12 @@ SURVIVOR_RUBRIC = (
     "curriculum for investigators on working with or interviewing family members is "
     "Somewhat. A whereas that cites someone else's summit, commission or vigil is "
     "background and is No unless the document's own clauses use it, and so is solidarity "
-    "with families. When the document funds or amends a body or office, its governing "
-    "law's required survivor or family seats count as Yes and its optional coordination "
-    "with survivors counts as Somewhat."
+    "with families. When the document funds, continues or amends a body or office, its "
+    "governing law's required survivor or family seats count as Yes and its optional "
+    "coordination with survivors counts as Somewhat. That applies only when this document "
+    "funds, continues or amends the body itself: a document that only requires consulting a "
+    "body that seats survivors or families, or that responds to such a body's "
+    "recommendations, is Somewhat."
 )
 REPRESENTATION_RUBRIC = (
     "Indigenous representation asks one thing: does an Indigenous voice have a seat? Yes "
@@ -125,9 +130,13 @@ PREVENTION_RUBRIC = (
     "are not prevention on their own. A study or body whose stated aim is to understand the "
     "causes of the violence, or to improve data and laws to eliminate harm, counts; when "
     "that prevention aim is only clearly implied, say so in the explanation. A bill that "
-    "continues or funds a task force charged with prevention counts. A response measure such "
-    "as an alert system, a hotline, or reporting a missing person is not prevention, and "
-    "neither is ongoing communication with Tribes."
+    "continues or funds a task force charged with prevention counts. A response tool on its "
+    "own, such as an alert system, a hotline, or a way to report a missing person, is not "
+    "prevention, and neither is ongoing communication with Tribes. That exception covers "
+    "only the tool itself: training, education or outreach that the document requires or "
+    "funds still counts as prevention, including training for law enforcement, "
+    "investigators, prosecutors or victim advocates on handling these cases. An "
+    "awareness-day resolution that also asks for a study or action of the kind above counts."
 )
 PARENT_RULE = (
     "When the document implements, funds, extends or amends an enacted parent law or order "

@@ -91,3 +91,13 @@ def test_rubrics_carry_the_blind_review_rulings():
     assert "Directly impacted individuals required as members count as Yes" in SURVIVOR_RUBRIC
     assert "one optional choice among several" in SURVIVOR_RUBRIC
     assert "alert system, a hotline" in PREVENTION_RUBRIC
+
+
+def test_narrow_rulings_stay_narrow():
+    # Each blind-review exception was over-applied when it was stated broadly (2026-12-06 test).
+    from constants import CENTERING_RUBRIC, PREVENTION_RUBRIC, SURVIVOR_RUBRIC
+
+    assert "Indian affairs commission or council is still Yes" in CENTERING_RUBRIC
+    assert "responds to such a body's recommendations, is Somewhat" in SURVIVOR_RUBRIC
+    assert "training for law enforcement" in PREVENTION_RUBRIC
+    assert "That exception covers only the tool itself" in PREVENTION_RUBRIC

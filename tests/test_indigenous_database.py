@@ -517,3 +517,25 @@ def test_wonda_johnson_alias(tmp_path):
     entry = db.get_indigenous_sponsor_entry("Wonda Johnson")
     assert entry is not None
     assert entry["ethnicity"] == "Navajo"
+
+
+def test_overrides_path_comes_from_env_when_data_folder_is_hidden(tmp_path, monkeypatch):
+    # In Docker the data volume hides data/, so the reviewed tribe labels are mounted elsewhere.
+    roster = tmp_path / "roster.json"
+    roster.write_text(json.dumps({
+        "built_at": "2026-08-01T00:00:00Z", "source": "wikipedia", "count": 1,
+        "politicians": [{"name": "Aaron M. Dana", "party": "N/A", "state": "N/A", "ethnicity": "N/A", "offices_held": "N/A"}],
+    }), encoding="utf-8")
+    overrides = tmp_path / "registry" / "overrides.json"
+    overrides.parent.mkdir()
+    overrides.write_text(json.dumps({
+        "ethnicity": {"Aaron Dana": "Passamaquoddy"}, "aliases": {"Aaron Dana": "Aaron M. Dana"},
+    }), encoding="utf-8")
+    monkeypatch.chdir(tmp_path)  # the default data/ path must not find the repo copy
+    monkeypatch.setenv("INDIGENOUS_OVERRIDES_PATH", str(overrides))
+    monkeypatch.setenv("INDIGENOUS_ENRICHMENT_PATH", str(tmp_path / "missing.json"))
+
+    db = IndigenousDatabase(db_path=roster, backup_dir=tmp_path / "backups", wikipedia_client=FakeWiki())
+    db.ensure_loaded()
+    entry = db.get_indigenous_sponsor_entry("Aaron Dana")
+    assert entry and entry["ethnicity"] == "Passamaquoddy"

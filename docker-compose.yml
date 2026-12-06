@@ -12,10 +12,14 @@ services:
     environment:
       # The discovery_data volume hides the image's data/instruments.json.
       INSTRUMENTS_REGISTRY_PATH: /app/registry/instruments.json
+      INDIGENOUS_OVERRIDES_PATH: /app/registry/indigenous_ethnicity_overrides.json
+      INDIGENOUS_ENRICHMENT_PATH: /app/registry/indigenous_ethnicity_enrichment.json
     volumes:
       - llm_cache:/app/cache
       - discovery_data:/app/data
       - ./data/instruments.json:/app/registry/instruments.json:ro
+      - ./data/indigenous_ethnicity_overrides.json:/app/registry/indigenous_ethnicity_overrides.json:ro
+      - ./data/indigenous_ethnicity_enrichment.json:/app/registry/indigenous_ethnicity_enrichment.json:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health-check')"]
       interval: 30s
@@ -69,10 +73,14 @@ services:
       - "host.docker.internal:host-gateway"
     environment:
       INSTRUMENTS_REGISTRY_PATH: /app/registry/instruments.json
+      INDIGENOUS_OVERRIDES_PATH: /app/registry/indigenous_ethnicity_overrides.json
+      INDIGENOUS_ENRICHMENT_PATH: /app/registry/indigenous_ethnicity_enrichment.json
     volumes:
       - llm_cache:/app/cache
       - discovery_data:/app/data
       - ./data/instruments.json:/app/registry/instruments.json:ro
+      - ./data/indigenous_ethnicity_overrides.json:/app/registry/indigenous_ethnicity_overrides.json:ro
+      - ./data/indigenous_ethnicity_enrichment.json:/app/registry/indigenous_ethnicity_enrichment.json:ro
     depends_on:
       web:
         condition: service_healthy

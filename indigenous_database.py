@@ -40,8 +40,14 @@ class IndigenousDatabase:
     ):
         self.db_path = Path(db_path or DEFAULT_DB_PATH)
         self.backup_dir = Path(backup_dir or DEFAULT_BACKUP_DIR)
-        self.overrides_path = Path(overrides_path or DEFAULT_OVERRIDES_PATH)
-        self.enrichment_path = Path(enrichment_path or DEFAULT_ENRICHMENT_PATH)
+        # In Docker the data volume hides the image's data/ folder, so the reviewed tribe
+        # labels are mounted read-only elsewhere and named by these variables.
+        self.overrides_path = Path(
+            overrides_path or os.getenv("INDIGENOUS_OVERRIDES_PATH") or DEFAULT_OVERRIDES_PATH
+        )
+        self.enrichment_path = Path(
+            enrichment_path or os.getenv("INDIGENOUS_ENRICHMENT_PATH") or DEFAULT_ENRICHMENT_PATH
+        )
         self.wikipedia_client = wikipedia_client or WikipediaAPIClient()
         self.database: list[dict] = []
         self.built_at: str | None = None
