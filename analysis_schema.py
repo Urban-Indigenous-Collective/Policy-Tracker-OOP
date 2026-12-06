@@ -154,6 +154,9 @@ class BillAnalysis(BaseModel):
     @field_validator("document_type", mode="before")
     @classmethod
     def normalize_document_type(cls, value):
+        # The schema shows the choices as a list, so the model often answers ["bill"].
+        if isinstance(value, list) and len(value) == 1:
+            value = value[0]
         text = str(value or "").strip().lower().replace(" ", "_").replace("-", "_")
         try:
             return DocumentType(text)

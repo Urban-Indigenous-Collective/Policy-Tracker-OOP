@@ -53,3 +53,41 @@ def test_uses_mmip_coordinator_title_when_no_legiscan_role():
     )
     _, indigenous = process_sponsors("Cedar Wilkie Gillette", db)
     assert "MMIP Coordinator (District of Oregon)" in indigenous
+
+
+def test_same_name_in_another_state_is_not_tagged_indigenous():
+    # US Sen. Dan Sullivan (Alaska) shares a name with an Oklahoma legislator in the roster.
+    db = _FakeIndigenousDb(
+        {"Dan Sullivan": {"name": "Dan Sullivan", "state": "Oklahoma", "ethnicity": "Choctaw Nation"}}
+    )
+    processed, indigenous = process_sponsors("Sen Dan Sullivan (R) - District SD-AK", db)
+    assert indigenous == ""
+    assert "Choctaw" not in processed
+
+
+def test_same_state_or_unknown_state_keeps_the_indigenous_tag():
+    db = _FakeIndigenousDb(
+        {
+            "Dan Sullivan": {"name": "Dan Sullivan", "state": "Oklahoma", "ethnicity": "Choctaw Nation"},
+            "Tom Cole": {"name": "Tom Cole", "state": "Oklahoma", "ethnicity": "Chickasaw Nation"},
+            "Aaron Dana": {"name": "Aaron Dana", "state": "N/A", "ethnicity": "Passamaquoddy"},
+        }
+    )
+    _, same = process_sponsors("Rep Dan Sullivan (R) - District HD-OK-12", db)
+    _, congress = process_sponsors("Rep Tom Cole (R) - District HD-OK-4", db)
+    _, no_state = process_sponsors("Rep Aaron Dana - District HD-TRIBE", db)
+    _, numeric = process_sponsors("Rep Dan Sullivan (R) - District HD-045", db)
+    assert "Choctaw" in same
+    assert "Chickasaw" in congress
+    assert "Passamaquoddy" in no_state
+    assert "Choctaw" in numeric
+
+
+def test_rubrics_carry_the_blind_review_rulings():
+    from constants import CENTERING_RUBRIC, PREVENTION_RUBRIC, SURVIVOR_RUBRIC
+
+    assert "judge the resolving clauses" in CENTERING_RUBRIC
+    assert "cosponsor counts like a sponsor" in CENTERING_RUBRIC
+    assert "Directly impacted individuals required as members count as Yes" in SURVIVOR_RUBRIC
+    assert "one optional choice among several" in SURVIVOR_RUBRIC
+    assert "alert system, a hotline" in PREVENTION_RUBRIC

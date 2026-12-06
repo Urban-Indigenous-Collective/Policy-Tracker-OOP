@@ -111,7 +111,7 @@ def needs_related_program_context(primary_text: str) -> bool:
     return not bool(_AUTHORITY_RE.search(text))
 
 
-def extract_named_instruments(text: str) -> list:
+def extract_named_instruments(text: str, state: str | None = None) -> list:
     """Registry instruments (``instruments.Instrument``) named in ``text``, plus their
     resolved parents up to depth 2 (G4: law -> EO -> initiative chains), by alias/cite —
     no implement/amend/fund verb required to be named here."""
@@ -120,10 +120,10 @@ def extract_named_instruments(text: str) -> list:
     blob = (text or "").strip()
     if not blob:
         return []
-    return get_instrument_registry().resolve_with_parents(blob)
+    return get_instrument_registry().resolve_with_parents(blob, state=state)
 
 
-def extract_named_laws(text: str) -> list[str]:
+def extract_named_laws(text: str, state: str | None = None) -> list[str]:
     """Registry instrument short labels found in text (stable order, deduped).
 
     G4: previously backed by a 3-law hard-coded list; now backed by the full
@@ -135,10 +135,10 @@ def extract_named_laws(text: str) -> list[str]:
     blob = (text or "").strip()
     if not blob:
         return []
-    return [inst.short_label for inst in get_instrument_registry().find_mentions(blob)]
+    return [inst.short_label for inst in get_instrument_registry().find_mentions(blob, state=state)]
 
 
-def needs_named_law_context(primary_text: str) -> bool:
+def needs_named_law_context(primary_text: str, state: str | None = None) -> bool:
     """True whenever a registry instrument is named in the text.
 
     G4: no verb requirement — "Consistent with Savanna's Act" (a bare reference, no
@@ -149,7 +149,7 @@ def needs_named_law_context(primary_text: str) -> bool:
     text = (primary_text or "").strip()
     if not text:
         return False
-    return bool(extract_named_laws(text))
+    return bool(extract_named_laws(text, state))
 
 
 def state_from_bill_url(url: str) -> str | None:
@@ -250,6 +250,31 @@ def companion_source_context(url: str, path: Path | str | None = None) -> str:
         ]
         return "\n".join([COMPANION_HEADING, *lines]) if lines else ""
     return ""
+
+
+_SEAT_WORDING_RE = re.compile(
+    r"representative of (?:the )?communities"
+    r"|closely connected to (?:a |an |the )?(?:tribe|tribal|indigenous)"
+    r"|representatives? (?:of|from|for) (?:a |an |the |each |each of the )?(?:[\w'’-]+,? ){0,6}?"
+    r"(?:tribes?\b|tribal (?:government|nation|council|organization)s?|pueblos?\b|indian (?:tribe|nation|organization|health)"
+    r"|urban indian|indigenous(?:-led)? (?:organization|communit(?:y|ies)|people))"
+    r"|represents the (?:[\w'’-]+ ){0,8}?(?:tribe|nation)\b"
+    r"|enrolled members? of (?:a |an |the )?(?:[\w'’-]+ ){0,6}?(?:tribe|nation|band)\b"
+    r"|who (?:are|is) (?:an? )?members? of (?:a |an |the )?(?:[\w'’-]+ ){0,6}?(?:tribe|nation|band)\b"
+    r"|tribal elders",
+    re.I,
+)
+
+
+def seat_wording(text: str, related_context: str = "") -> str:
+    """The first phrase that reads like an Indigenous seat or role, else "".
+
+    A prompt for a person, not an answer: it holds a record the model answered No.
+    """
+    # Bill text carries page and line numbers in the middle of sentences.
+    blob = re.sub(r"\s+(?:\d{1,2}\s+)*", " ", f"{text or ''}\n{related_context or ''}")
+    match = _SEAT_WORDING_RE.search(blob)
+    return match.group(0) if match else ""
 
 
 _CONVENING_RE = re.compile(r"\b(round[- ]?table|listening session|summit|convened|convening)\b", re.I)

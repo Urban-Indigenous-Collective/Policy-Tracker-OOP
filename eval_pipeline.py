@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
 
-from constants import EVAL_RUBRICS, GENDER_RUBRIC
+from constants import EVAL_RUBRICS, GENDER_RUBRIC, PARENT_RULE, REPRESENTATION_RUBRIC
 
 EVAL_FIELDS: dict[str, str] = {
     "gender_inclusive": "Gender Inclusive Language?",
@@ -673,6 +673,53 @@ def _freeze(value: Any) -> Any:
     return value
 
 
+# --- second look: Indigenous representation asked on its own, quotes first --------
+
+SECOND_LOOK_SYSTEM = (
+    "You answer one question about a policy document. Return only valid JSON. Work in order: "
+    "first copy every phrase from the document or Related context that could give a Tribe or "
+    "Indigenous person or organization a seat, member, role or position; then say for each "
+    "whether the document furthers it; then answer. " + REPRESENTATION_RUBRIC + " " + PARENT_RULE
+)
+SECOND_LOOK_SCHEMA = {"phrases": ["verbatim phrase"], "reasoning": "string", "answer": "Yes | No | Somewhat"}
+SECOND_LOOK_PRIMARY_LIMIT = 90_000
+
+
+def build_second_look_user(primary: str, related: str, *, primary_limit: int = SECOND_LOOK_PRIMARY_LIMIT):
+    """(prompt, truncated)."""
+    text = primary or ""
+    return (
+        f"Primary document:\n{text[:primary_limit]}\n\nRelated context:\n{related or '(none)'}",
+        len(text) > primary_limit,
+    )
+
+
+def parse_second_look(raw: dict[str, Any], source: str) -> dict[str, Any]:
+    """Only quotes really found in a source are shown to a reviewer."""
+    raw = raw if isinstance(raw, dict) else {}
+    phrases = [str(p).strip() for p in raw.get("phrases") or [] if str(p).strip()]
+    quotes = [p for p in phrases if evidence_anchored(p, source)]
+    return {
+        "answer": normalize_answer(raw.get("answer")),
+        "quotes": quotes[:5],
+        "unverified_quotes": len(phrases) - len(quotes),
+        "reasoning": str(raw.get("reasoning") or "")[:1500],
+    }
+
+
+def second_look_hold_reason(staged: dict[str, Any], second_look: dict[str, Any] | None) -> str:
+    """"" when the draft's representation answer survives the second look."""
+    draft = normalize_answer((staged.get("compiled") or {}).get("indigenous_representation_eval"))
+    if draft is None:
+        return ""
+    look = (second_look or {}).get("second_look") or {}
+    if (second_look or {}).get("status") != "ok" or not look.get("answer"):
+        return "no second look on Indigenous representation"
+    if look["answer"] != draft:
+        return f"second look disagrees on Indigenous representation: draft {draft}, second look {look['answer']}"
+    return ""
+
+
 def eval_match_counts(staged: dict[str, Any], human: dict[str, Any]) -> tuple[int, int]:
     """(matches, scorable) for the draft's five Yes/No answers vs the human answers."""
     draft = draft_view(staged)
@@ -693,6 +740,7 @@ def hard_gate_reasons(
     gemma: dict[str, Any] | None,
     *,
     human_edited: bool | None,
+    second_look: dict[str, Any] | None = None,
 ) -> list[str]:
     """Phase 4 never-release rules. Any reason here holds the record for a person."""
     reasons: list[str] = []
@@ -705,6 +753,11 @@ def hard_gate_reasons(
     warnings = str(compiled.get("validation_warnings") or "")
     if "quote not found" in warnings or "could not be anchored" in warnings:
         reasons.append("unanchored quote")
+    if "verify_representation" in warnings:
+        reasons.append("seat wording but Indigenous representation answered No")
+    look_reason = second_look_hold_reason(staged, second_look)
+    if look_reason:
+        reasons.append(look_reason)
     if "narrative_conflict" in warnings:
         reasons.append("narrative conflict between pros/cons and evals")
     if any(f.get("status") == "not_identified" for f in compiled.get("parent_requirement_findings") or []):

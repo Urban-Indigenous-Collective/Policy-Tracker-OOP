@@ -187,13 +187,13 @@ class BillProcessor:
             state_from_bill_url,
         )
 
-        if not needs_named_law_context(primary_text):
+        resolved_state = (state or state_from_bill_url(url) or "").strip().upper() or None
+        if not needs_named_law_context(primary_text, resolved_state):
             return ""
-        instruments = extract_named_instruments(primary_text)[:max_entries]
+        instruments = extract_named_instruments(primary_text, resolved_state)[:max_entries]
         if not instruments:
             return ""
 
-        resolved_state = (state or state_from_bill_url(url) or "").strip().upper() or None
         exclude_urls = {u for u in (url, (url or "").rstrip("/")) if u}
         exclude_bills = {exclude_bill_number.strip().upper()} if exclude_bill_number else set()
         # Also exclude bill number parsed from LegiScan path (.../bill/HB4128/2024).
@@ -499,7 +499,10 @@ class BillProcessor:
         primary_url = self.compiled_bill.get("bill_text_url") or ""
         if primary_url:
             sources.append(f"primary:{primary_url}")
-        for inst in get_instrument_registry().find_mentions(primary_text):
+        from analysis_context import state_from_bill_url
+
+        state = state_from_bill_url(primary_url)
+        for inst in get_instrument_registry().find_mentions(primary_text, state=state):
             sources.append(f"registry:{inst.id}")
         if (self.compiled_bill.get("related_context") or "").strip():
             sources.append("related_context")

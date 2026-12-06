@@ -125,7 +125,8 @@ def test_all_agree_scores_high_and_passes_gates():
     staged = _staged()
     conf = ep.record_confidence(staged, _score(), _score())
     assert conf.agreement == 1.0
-    assert ep.hard_gate_reasons(_item(), staged, _score(), _score(), human_edited=False) == []
+    look = {"status": "ok", "second_look": {"answer": "No"}}
+    assert ep.hard_gate_reasons(_item(), staged, _score(), _score(), human_edited=False, second_look=look) == []
 
 
 def test_gates_hold_disagreement_missing_gemma_and_unsupported_claims():

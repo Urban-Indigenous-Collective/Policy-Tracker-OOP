@@ -413,6 +413,9 @@ class BillAnalyzer:
             "survivor or relative.' Never write only the word Somewhat. "
             "When mechanisms_eval or prevention_efforts_eval is No, set mechanisms_expl and "
             "prevention_efforts_expl to empty arrays []. "
+            "Before you answer No to any question, reread the document and the Related context once "
+            "more for the exact wording its rubric names (required members, consultation, reports, "
+            "training) and answer Yes or Somewhat if you find it. "
             "When mechanisms_eval or prevention_efforts_eval is Yes, each expl entry must be a "
             "verbatim copy-paste substring from the primary document text above or, when the "
             "answer rests on the parent law, from the Related context — never a summary."
@@ -540,6 +543,19 @@ class BillAnalyzer:
                 warnings = list(warnings) + [
                     "verify_attendance: reports a meeting; check another official account for "
                     "whether survivors or relatives attended"
+                ]
+        if (
+            analysis is not None
+            and analysis.indigenous_representation_eval is not None
+            and analysis.indigenous_representation_eval.value == "No"
+        ):
+            from analysis_context import seat_wording
+
+            phrase = seat_wording(bill_text, related_context)
+            if phrase:
+                phrase = phrase.replace(";", ",")[:80]
+                warnings = list(warnings) + [
+                    f"verify_representation: answered No but the text reads '{phrase}'"
                 ]
         if analysis is not None and analysis.indigenous_representation_eval is None:
             warnings = list(warnings) + ["indigenous_representation: not answered; left blank"]

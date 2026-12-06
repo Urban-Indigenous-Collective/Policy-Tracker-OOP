@@ -8,7 +8,8 @@ from instruments import InstrumentRegistry, get_instrument_registry, relationshi
 def test_registry_loads_starting_set_all_confirmed():
     registry = InstrumentRegistry()
     assert len(registry) >= 20
-    assert all(inst.confirmed is True for inst in registry.all())
+    # Entries added since UIC last checked the list stay marked until UIC confirms them.
+    assert {inst.id for inst in registry.all() if not inst.confirmed} == {"mn-2019-mmiw-task-force"}
 
 
 def test_find_mentions_matches_bare_reference_no_verb():

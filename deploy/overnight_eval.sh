@@ -170,6 +170,7 @@ if [ "${MODE:-}" = review-sheet ]; then
   slack ":hourglass_flowing_sand: $EVAL_NAME: the nightly run has finished, so drafting the review list now."
   stage prepare-review --from-run "$FROM_RUN" || exit 4
   stage reanalyze || exit 5
+  stage second-look --base-url http://host.docker.internal:8080/v1 --model-name Qwen3.6-27B-Q8_0.gguf || log "second look incomplete; the sheet shows those records as needing a decision"
   stage review-sheet || exit 6
   log "review sheet: $OUT/run-$RUN_DATE/review-sheet-$RUN_DATE.csv"
   slack ":clipboard: $EVAL_NAME: the confirm-or-correct sheet for the bills and resolutions on the review list is ready."
@@ -186,6 +187,7 @@ touch "$OUT/run-$RUN_DATE/.timing_ready"
 
 stage reanalyze || exit 7
 stage score --tag qwen --base-url http://host.docker.internal:8080/v1 --model-name Qwen3.6-27B-Q8_0.gguf || exit 8
+stage second-look --base-url http://host.docker.internal:8080/v1 --model-name Qwen3.6-27B-Q8_0.gguf || log "second look incomplete; the report holds those records"
 log "Qwen work done"
 
 if wait_for_nightly; then

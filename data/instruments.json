@@ -563,7 +563,7 @@
     ],
     "source_url": "https://www.nmlegis.gov/Sessions/24%20Regular/final/SJM002.PDF",
     "confirmed": true,
-    "reviewer_note": "Corrected and confirmed by UIC from docs/instrument_registry_corrected.csv (Dec. 2026). Requirement quotes below are still unverified and are not used.",
+    "reviewer_note": "Corrected and confirmed by UIC from docs/instrument_registry_corrected.csv (Dec. 2026). Requirement quotes below are still unverified and are not used. Membership wording and in-state task force names added 2026-12-05 from the adopted PDF; awaiting UIC check.",
     "kind": "memorial",
     "gold_refs": [
       "24a",
@@ -576,6 +576,17 @@
       "https://www.nmlegis.gov/Sessions/24%20Regular/AgencyAnalysis/SJM002_609.pdf#page=2",
       "https://www.nmlegis.gov/Sessions/24%20Regular/firs/SJM002.PDF#page=2",
       "https://nmdoj.gov/wp-content/uploads/Annual-TF-Report_12_8_25_number-correct-full.pdf#page=5"
+    ],
+    "text_excerpts": [
+      {
+        "quote": "BE IT FURTHER RESOLVED that the task force consist of no more than forty members appointed by the attorney general, with the attorney general or the attorney general's designee serving as the chair; and BE IT FURTHER RESOLVED that the task force membership include the following: A. no more than ten representatives from the department of public safety, including the department's missing persons clearinghouse; the children, youth and families department; the office of the attorney general; the United States bureau of Indian affairs; the United States bureau of Indian affairs' office of justice services; the New Mexico sheriffs' association; and the municipal police departments of the cities of Albuquerque, Gallup, Farmington and Santa Fe; B. two legislators, including one senator and one representative nominated by the majority floor leaders of the house of representatives and senate and who serve on any of the following legislative interim committees: the committee that studies courts, corrections and justice, the committee that studies Indian affairs and the legislative health and human services committee; C. no more than three pueblo representatives from a northern pueblo, a southern pueblo and the all pueblo council of governors; D. no more than two representatives from the Jicarilla Apache Nation; E. no more than two representatives from the Mescalero Apache Tribe; F. no more than three representatives from the Navajo Nation office of the president and vice president, the Navajo Nation council or representatives of Navajo Nation chapter houses; G. no more than five representatives from an urban Indian center; a local nongovernmental organization that provides counseling services to indigenous people who have been victims of violence; a statewide or local nongovernmental organization that provides legal services to indigenous women and girls who have been victims of violence; a local nongovernmental organization that provides direct services to homeless individuals; or a local nongovernmental organization that provides direct services to survivors of sex trafficking; H. no more than four representatives from other nonprofit organizations not mentioned in Subsection G of this resolving clause; I. no more than five representatives who are indigenous survivors of violence or family members of an indigenous relative who has been a victim of violence; members of the lesbian, gay, bisexual, transgender, questioning and two-spirit plus community; and indigenous youth; and J. no more than four representatives who have experience working as a tribal prosecutor, a tribal criminal investigator, a tribal emergency dispatcher, a tribal police chief or a tribal social worker or program director; and",
+        "url": "https://www.nmlegis.gov/Sessions/24%20Regular/final/SJM002.PDF"
+      }
+    ],
+    "state_aliases": [
+      "missing and murdered indigenous peoples task force",
+      "missing and murdered indigenous people task force",
+      "missing and murdered indigenous women and relatives task force"
     ]
   },
   {
@@ -606,7 +617,7 @@
     "parents": [],
     "source_url": "https://content.leg.colorado.gov/sites/default/files/2022a_150_signed.pdf",
     "confirmed": true,
-    "reviewer_note": "Corrected and confirmed by UIC from docs/instrument_registry_corrected.csv (Dec. 2026). Requirement quotes below are still unverified and are not used.",
+    "reviewer_note": "Corrected and confirmed by UIC from docs/instrument_registry_corrected.csv (Dec. 2026). Requirement quotes below are still unverified and are not used. In-state names added 2026-12-05.",
     "kind": "law_or_eo",
     "gold_refs": [
       "4",
@@ -628,6 +639,10 @@
         "quote": "(4) (a) THERE IS ESTABLISHED IN THE OFFICE THE COMMUNITY VOLUNTEER ADVISORY BOARD TO IDENTIFY AND ADVISE THE OFFICE ON AREAS OF CONCERN REGARDING MISSING OR MURDERED INDIGENOUS RELATIVES AND ISSUES RELATING TO ORGANIZING OR CONDUCTING SEARCH EFFORTS, SUPPORT GROUPS, OR OTHER SUPPORTIVE EFFORTS RELATED TO MISSING OR MURDERED INDIGENOUS RELATIVES. THE ADVISORY BOARD SHALL MEET AT LEAST ONCE PER QUARTER IN STATE FISCAL YEAR 2022-23, AND BIANNUALLY THEREAFTER, AT DATES AND TIMES AS CALLED BY THE EXECUTIVE DIRECTOR. THE ADVISORY BOARD MAY MEET ELECTRONICALLY. (b) THE ADVISORY BOARD IS COMPRISED OF THE FOLLOWING MEMBERS: (I) TEN MEMBERS APPOINTED BY THE EXECUTIVE DIRECTOR, AS FOLLOWS: (A) ONE REPRESENTATIVE OF AN INDIGENOUS-LED ORGANIZATION THAT PROVIDES ADVOCACY OR COUNSELING FOR INDIGENOUS VICTIMS OF VIOLENCE; (B) ONE REPRESENTATIVE OF AN INDIGENOUS-LED ORGANIZATION THAT PROVIDES LEGAL SERVICES FOR INDIGENOUS VICTIMS OF VIOLENCE; (C) ONE REPRESENTATIVE OF AN INDIGENOUS-LED ORGANIZATION THAT PROVIDES HEALTH SERVICES TO INDIGENOUS VICTIMS OF VIOLENCE; (D) ONE REPRESENTATIVE OF A COMMUNITY-BASED ORGANIZATION THAT PROVIDES SERVICES TO AN URBAN INDIGENOUS COMMUNITY; PAGE 7-SENATE BILL 22-150 (E) ONE REPRESENTATIVE OF A COMMUNITY-BASED ORGANIZATION THAT PROVIDES SERVICES TO A RURAL INDIGENOUS COMMUNITY; (F) ONE REPRESENTATIVE OF A COMMUNITY-BASED VICTIM ADVOCATE ORGANIZATION SERVING COLORADO'S INDIGENOUS POPULATION; (G) ONE REPRESENTATIVE OF A NATIONAL ORGANIZATION THAT PROVIDES EDUCATION AND AWARENESS OF MISSING AND MURDERED INDIGENOUS RELATIVES; AND (H) THREE MEMBERS WHO ARE INDIGENOUS PEOPLE WHO HAVE BEEN VICTIMS OF VIOLENCE OR ARE A FAMILY MEMBER OF AN INDIGENOUS PERSON WHO HAS BEEN A VICTIM OF VIOLENCE; (II) ONE MEMBER WHO REPRESENTS THE UTE MOUNTAIN UTE TRIBE, APPOINTED BY THE UTE MOUNTAIN UTE TRIBAL COUNCIL; (III) ONE MEMBER WHO REPRESENTS THE SOUTHERN UTE INDIAN TRIBE, APPOINTED BY THE SOUTHERN UTE TRIBAL COUNCIL; (IV) ONE MEMBER WHO REPRESENTS THE UTE INDIAN TRIBE OF THE UINTAH AND OURAY RESERVATION, APPOINTED BY THE NORTHERN UTE TRIBAL COUNCIL; (V) FOUR MEMBERS WHO ARE EACH AN ENROLLED MEMBER OF A TRIBE WITH HISTORICAL TIES TO COLORADO, AS IDENTIFIED ON THE COLORADO TRIBAL CONTACTS LIST DEVELOPED BY HISTORY COLORADO IN PARTNERSHIP WITH THE COLORADO COMMISSION OF INDIAN AFFAIRS;",
         "url": "https://content.leg.colorado.gov/sites/default/files/2022a_150_signed.pdf"
       }
+    ],
+    "state_aliases": [
+      "Office of Liaison for Missing and Murdered Indigenous Relatives",
+      "24-33.5-2603"
     ]
   },
   {
@@ -1061,6 +1076,44 @@
     "evidence_links": [
       "https://www.justice.gov/usdoj-media/tribal/media/1260756/dl?inline=#page=9",
       "https://www.justice.gov/tribal/mmip/about"
+    ]
+  },
+  {
+    "id": "mn-2019-mmiw-task-force",
+    "name": "Minnesota Laws 2019, 1st Spec. Sess., ch. 5, art. 2, sec. 28",
+    "short_label": "MN 2019 1SS ch.5 art.2 sec.28",
+    "aliases": [
+      "Laws 2019, First Special Session chapter 5, article 2, section 28"
+    ],
+    "state_aliases": [
+      "task force on missing and murdered indigenous women"
+    ],
+    "jurisdiction": "MN",
+    "type": "law",
+    "cite": "2019 Minn. Laws 1st Spec. Sess. ch. 5, art. 2, §28",
+    "status": "Enacted; task force expiration later extended",
+    "established": "This 2019 law required the Commissioner of Public Safety, in consultation with the Minnesota Indian Affairs Council, to appoint a Task Force on Missing and Murdered Indigenous Women, and set its membership, duties and reports.",
+    "requirements": [],
+    "parents": [],
+    "source_url": "https://www.revisor.mn.gov/laws/2019/1/Session+Law/Chapter/5/",
+    "confirmed": false,
+    "reviewer_note": "Added 2026-12-05 from the Revisor of Statutes text; awaiting UIC check.",
+    "kind": "law_or_eo",
+    "gold_refs": [],
+    "reviewed_pinpoints": [],
+    "document_relationships": "",
+    "evidence_links": [
+      "https://www.revisor.mn.gov/laws/2019/1/Session+Law/Chapter/5/"
+    ],
+    "text_excerpts": [
+      {
+        "quote": "Subdivision 1. Creation and duties. (a) By September 1, 2019, the commissioner, in consultation with the Minnesota Indian Affairs Council, shall appoint members to the Task Force on Missing and Murdered Indigenous Women to advise the commissioner and report to the legislature on recommendations to reduce and end violence against indigenous women and girls in Minnesota, including members of the two spirit community. The task force may also serve as a liaison between the commissioner and agencies and nongovernmental organizations that provide services to victims, victims' families, and victims' communities. Task force members may receive expense reimbursement as specified in Minnesota Statutes, section 15.059, subdivision 6.",
+        "url": "https://www.revisor.mn.gov/laws/2019/1/Session+Law/Chapter/5/"
+      },
+      {
+        "quote": "Subd. 2. Membership. (a) To the extent practicable, the Task Force on Missing and Murdered Indigenous Women shall consist of the following individuals, or their designees, who are knowledgeable in crime victims' rights or violence protection and, unless otherwise specified, members shall be appointed by the commissioner: (1) two members of the senate, one appointed by the majority leader and one appointed by the minority leader; (2) two members of the house of representatives, one appointed by the speaker of the house and one appointed by the minority leader; (3) two representatives from among the following: (i) the Minnesota Chiefs of Police Association; (ii) the Minnesota Sheriffs' Association; (iii) the Bureau of Criminal Apprehension; (iv) the Minnesota Police and Peace Officers Association; or (v) a peace officer who works for and resides on a federally recognized American Indian reservation in Minnesota; (4) one or more representatives from among the following: (i) the Minnesota County Attorneys Association; (ii) the United States Attorney's Office; or (iii) a judge or attorney working in juvenile court; (5) a county coroner or a representative from a statewide coroner's association or a representative of the Department of Health; (6) one representative from each of the 11 federally recognized tribal governments, with a preference for individuals who work with victims of violence or their families; and (7) four or more representatives from among the following: (i) a tribal, statewide, or local organization that provides legal services to indigenous women and girls; (ii) a tribal, statewide, or local organization that provides advocacy or counseling for indigenous women and girls who have been victims of violence; (iii) a tribal, statewide, or local organization that provides services to indigenous women and girls; (iv) the Minnesota Indian Women's Sexual Assault Coalition; (v) Mending the Sacred Hoop; (vi) an Indian health organization or agency; or (vii) an indigenous woman who is a survivor of gender violence.",
+        "url": "https://www.revisor.mn.gov/laws/2019/1/Session+Law/Chapter/5/"
+      }
     ]
   }
 ]

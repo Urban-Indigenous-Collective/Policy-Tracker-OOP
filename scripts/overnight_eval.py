@@ -136,7 +136,8 @@ def cmd_review_sheet(args) -> int:
     tables = {t.name: t.id for t in client.pending_table.base.schema().tables}
     base = client.pending_table.base.id
     links = {i["record_id"]: f"https://airtable.com/{base}/{tables[client.pending_table.name]}/{i['record_id']}" for i in items}
-    rows = review_sheet.build_review_rows(items, staged, old, links)
+    looks = ep.latest_by_record(ep.read_jsonl(rd / "second-look.jsonl"))
+    rows = review_sheet.build_review_rows(items, staged, old, links, looks)
     out = rd / f"review-sheet-{args.run_date}.csv"
     review_sheet.write_csv(rows, out)
     logger.info("review sheet: %d rows -> %s", len(rows), out)
@@ -308,6 +309,43 @@ def _complete(provider, system: str, user: str, schema: dict) -> dict:
     raise last  # type: ignore[misc]
 
 
+# --- second look ----------------------------------------------------------------
+
+
+def cmd_second_look(args) -> int:
+    """Ask Indigenous representation again on its own, quotes first. Resumable; a record
+    left without one is held by the report."""
+    from llm.openai_compat import OpenAICompatProvider
+
+    rd = run_dir(args)
+    out = rd / "second-look.jsonl"
+    done = {r["record_id"] for r in ep.read_jsonl(out) if r.get("status") == "ok"}
+    staged = [r for r in ep.latest_by_record(ep.read_jsonl(rd / "staging.jsonl")).values() if r.get("status") == "ok"]
+    staged.sort(key=lambda r: (r["role"] != "gold", r["record_id"]))
+    todo = [s for s in staged if s["record_id"] not in done]
+    if args.limit:
+        todo = todo[: args.limit]
+    provider = OpenAICompatProvider(base_url=args.base_url, model=args.model_name)
+    for n, s in enumerate(todo, 1):
+        rid = s["record_id"]
+        row = {"record_id": rid, "role": s["role"], "model": args.model_name}
+        started = time.monotonic()
+        try:
+            texts = json.loads((rd / "texts" / f"{rid}.json").read_text())
+            primary, related = texts["primary"], texts["related"]
+            user, row["truncated"] = ep.build_second_look_user(primary, related)
+            raw = _complete(provider, ep.SECOND_LOOK_SYSTEM, user, ep.SECOND_LOOK_SCHEMA)
+            row["raw"] = raw
+            row["second_look"] = ep.parse_second_look(raw, f"{primary}\n{related}")
+            row["status"] = "ok"
+        except Exception as exc:  # noqa: BLE001
+            row.update(status="error", error=f"{type(exc).__name__}: {exc}"[:2000])
+        row["seconds"] = round(time.monotonic() - started, 1)
+        ep.append_jsonl(out, row)
+        logger.info("[second-look %d/%d] %s %s %.0fs", n, len(todo), rid, row["status"], row["seconds"])
+    return 0
+
+
 # --- report ---------------------------------------------------------------------
 
 
@@ -332,6 +370,7 @@ def cmd_report(args) -> int:
     gold = score_gold(items, staged, qwen, gemma, sha=git_sha())
     (rd / f"gold-{git_sha()[:12]}.json").write_text(json.dumps(gold, indent=2, default=str))
 
+    looks = ep.latest_by_record(ep.read_jsonl(rd / "second-look.jsonl"))
     edited = _human_edits(rd, items)
     thresholds = gold["thresholds"]
     rows = []
@@ -339,7 +378,9 @@ def cmd_report(args) -> int:
         if item["role"] != "backlog":
             continue
         s, q, g = staged.get(rid), qwen.get(rid), gemma.get(rid)
-        reasons = ep.hard_gate_reasons(item, s, q, g, human_edited=edited.get(rid))
+        reasons = ep.hard_gate_reasons(
+            item, s, q, g, human_edited=edited.get(rid), second_look=looks.get(rid)
+        )
         conf = ep.record_confidence(s, q, g) if s and s.get("status") == "ok" else None
         th = thresholds.get(item["doc_type"], {})
         if conf is not None and not reasons:
@@ -398,7 +439,7 @@ def _human_edits(rd: Path, items: dict) -> dict[str, bool | None]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "prepare-review", "review-sheet", "reanalyze", "score", "report"])
+    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "report"])
     parser.add_argument("--from-run", default="")
     parser.add_argument("--out", default=str(ROOT / "data" / "eval"))
     parser.add_argument("--run-date", default=date.today().isoformat())
@@ -416,7 +457,7 @@ def main() -> int:
     load_dotenv(ROOT / ".env")
     block_airtable_writes()
     sys.path.insert(0, str(ROOT / "scripts"))
-    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "report": cmd_report}[
+    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "report": cmd_report}[
         args.stage
     ](args)
 

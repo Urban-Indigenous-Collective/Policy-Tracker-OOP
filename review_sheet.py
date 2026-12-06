@@ -52,11 +52,25 @@ def _why(compiled: dict[str, Any], key: str) -> str:
     return "" if text in ("No", "Somewhat", "Yes") else text
 
 
+def _second_look_cells(label: str, staged: dict[str, Any], row: dict[str, Any] | None) -> dict[str, str]:
+    look = (row or {}).get("second_look") or {}
+    quotes = " | ".join(look.get("quotes") or [])
+    dropped = look.get("unverified_quotes") or 0
+    if dropped:
+        quotes = f"{quotes} ({dropped} quote(s) not found in the text, left out)".strip()
+    return {
+        f"{label}: second look": look.get("answer") or "",
+        f"{label}: second look quotes": quotes,
+        f"{label}: needs your decision": ep.second_look_hold_reason(staged, row),
+    }
+
+
 def build_review_rows(
     items: list[dict[str, Any]],
     staged: dict[str, dict[str, Any]],
     old_answers: dict[str, dict[str, Any]],
     airtable_links: dict[str, str],
+    second_looks: dict[str, dict[str, Any]] | None = None,
 ) -> list[dict[str, str]]:
     rows = []
     for item in sorted(items, key=lambda i: (i.get("review_priority", ""), int(i.get("review_order") or 0))):
@@ -87,6 +101,8 @@ def build_review_rows(
             was = ep.normalize_answer((old_answers.get(rid) or {}).get(key))
             if was and was != answer:
                 changed.append(f"{label} ({was} -> {answer})")
+            if key == "indigenous_representation" and second_looks is not None:
+                row.update(_second_look_cells(label, s, second_looks.get(rid)))
         row["Categories"] = str(c.get("categories_eval") or "")
         row["Parent law or order"] = "; ".join(
             f"{i.get('name', '')} {i.get('cite', '')}".strip()

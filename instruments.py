@@ -74,6 +74,9 @@ class Instrument:
     # Wording copied from the law itself (membership, consultation, input, duties), so
     # the analysis does not depend on the human-written summary having mentioned it.
     text_excerpts: tuple[str, ...] = ()
+    # Names too generic to trust on their own ("task force on missing and murdered
+    # indigenous women"): they match only a document from this instrument's own state.
+    state_aliases: tuple[str, ...] = ()
 
 
 def _compile_alias_pattern(alias: str) -> re.Pattern[str] | None:
@@ -102,6 +105,7 @@ class InstrumentRegistry:
         self._instruments: dict[str, Instrument] = {}
         # (instrument_id, compiled alias pattern), in file order, for stable matching.
         self._patterns: list[tuple[str, re.Pattern[str]]] = []
+        self._state_patterns: list[tuple[str, re.Pattern[str]]] = []
         self._load()
 
     def _load(self) -> None:
@@ -146,6 +150,7 @@ class InstrumentRegistry:
                     for x in (entry.get("text_excerpts") or [])
                     if isinstance(x, dict) and str(x.get("quote") or "").strip()
                 ),
+                state_aliases=tuple(str(a) for a in (entry.get("state_aliases") or []) if str(a).strip()),
             )
             self._instruments[inst.id] = inst
             seen_aliases: set[str] = set()
@@ -157,6 +162,10 @@ class InstrumentRegistry:
                 pattern = _compile_alias_pattern(alias)
                 if pattern is not None:
                     self._patterns.append((inst.id, pattern))
+            for alias in inst.state_aliases:
+                pattern = _compile_alias_pattern(alias)
+                if pattern is not None:
+                    self._state_patterns.append((inst.id, pattern))
 
     def __len__(self) -> int:
         return len(self._instruments)
@@ -167,18 +176,21 @@ class InstrumentRegistry:
     def all(self) -> list[Instrument]:
         return list(self._instruments.values())
 
-    def find_mentions(self, text: str) -> list[Instrument]:
+    def find_mentions(self, text: str, *, state: str | None = None) -> list[Instrument]:
         """Registry instruments named in ``text`` by alias or cite, no verb required.
 
         Stable order (registry file order), deduplicated — an instrument with several
-        matching aliases is returned once.
+        matching aliases is returned once. ``state_aliases`` count only when ``state``
+        (the document's two-letter state) is the instrument's own.
         """
         blob = text or ""
         if not blob.strip():
             return []
         seen: set[str] = set()
         found: list[Instrument] = []
-        for inst_id, pattern in self._patterns:
+        code = (state or "").strip().upper()
+        local = [p for p in self._state_patterns if code and self._instruments[p[0]].jurisdiction.upper() == code]
+        for inst_id, pattern in (*self._patterns, *local):
             if inst_id in seen:
                 continue
             if pattern.search(blob):
@@ -208,9 +220,11 @@ class InstrumentRegistry:
                 break
         return out
 
-    def resolve_with_parents(self, text: str, *, max_depth: int = 2) -> list[Instrument]:
+    def resolve_with_parents(
+        self, text: str, *, max_depth: int = 2, state: str | None = None
+    ) -> list[Instrument]:
         """``find_mentions`` plus each mention's resolved parent chain, deduplicated."""
-        mentions = self.find_mentions(text)
+        mentions = self.find_mentions(text, state=state)
         out: list[Instrument] = list(mentions)
         seen = {inst.id for inst in mentions}
         for inst in mentions:
