@@ -17,8 +17,12 @@ OUT="$BASE/data_eval"
 LOG="$BASE/logs/run-$RUN_DATE.log"
 IMAGE="${EVAL_IMAGE:-policy-tracker-web:latest}"
 QWEN_UNIT=qwen36-llama-server.service
-# Second checker: Gemma 4 31B (Q8). It gets the same document room as Qwen; Gemma 3 was capped
-# at 32K tokens and 90K characters, which cut long bills short (found 2026-12-06).
+# Second checker: Gemma 4 31B (Q8) on its own llama-server unit, set up like Qwen's (one
+# request at a time, all layers on the GPU, 131K context, reasoning off; unit file in
+# deploy/gemma4-llama-server.service). It gets the same document room as Qwen; Gemma 3 ran
+# through Ollama capped at 32K tokens and 90K characters, which cut long bills short.
+GEMMA_UNIT=gemma4-llama-server.service
+GEMMA_PORT="${GEMMA_PORT:-8081}"
 GEMMA_MODEL="${GEMMA_MODEL:-gemma4-eval}"
 GEMMA_PRIMARY_LIMIT="${GEMMA_PRIMARY_LIMIT:-400000}"
 GEMMA_CONTEXT_TOKENS="${GEMMA_CONTEXT_TOKENS:-131072}"
@@ -108,7 +112,7 @@ end_maintenance() { rm -f "$MARKER"; }
 
 swap_back() {
   log "swap back: unloading Gemma, starting Qwen"
-  ollama stop "$GEMMA_MODEL" >/dev/null 2>&1 || true
+  systemctl stop "$GEMMA_UNIT" >/dev/null 2>&1 || true
   sleep 5
   systemctl start "$QWEN_UNIT"
   for _ in $(seq 1 60); do
@@ -206,9 +210,14 @@ if wait_for_nightly; then
   systemctl stop "$QWEN_UNIT"
   SWAPPED=1
   sleep 5
-  if curl -sf -m 900 http://127.0.0.1:11434/v1/chat/completions -H 'Content-Type: application/json' \
-      -d "{\"model\":\"$GEMMA_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"Reply OK\"}]}" >/dev/null; then
-    log "Gemma loaded: $(ollama ps | tail -1)"
+  systemctl start "$GEMMA_UNIT"
+  gemma_up=0
+  for _ in $(seq 1 120); do
+    curl -sf -m 5 "http://127.0.0.1:$GEMMA_PORT/health" | grep -q ok && { gemma_up=1; break; }
+    sleep 5
+  done
+  if [ "$gemma_up" = 1 ]; then
+    log "Gemma loaded: $(nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader 2>/dev/null)"
     WATCHDOG=""
     if [ -n "$GEMMA_DEADLINE" ]; then
       left=$(( $(date -d "$GEMMA_DEADLINE" +%s) - $(date +%s) ))
@@ -216,7 +225,7 @@ if wait_for_nightly; then
       ( sleep "$left"; log "Gemma deadline $GEMMA_DEADLINE reached; stopping the Gemma pass"; docker stop -t 30 "pt-eval-score-$$" >/dev/null 2>&1 ) &
       WATCHDOG=$!
     fi
-    LLM_MAX_CONTEXT_TOKENS="$GEMMA_CONTEXT_TOKENS" stage score --tag gemma --base-url http://host.docker.internal:11434/v1 \
+    LLM_MAX_CONTEXT_TOKENS="$GEMMA_CONTEXT_TOKENS" stage score --tag gemma --base-url "http://host.docker.internal:$GEMMA_PORT/v1" \
       --model-name "$GEMMA_MODEL" --primary-limit "$GEMMA_PRIMARY_LIMIT" || log "Gemma scoring exited non-zero"
     [ -n "$WATCHDOG" ] && kill "$WATCHDOG" 2>/dev/null
   else

@@ -1,0 +1,24 @@
+[Unit]
+Description=Gemma 4 31B Q8 llama-server (Policy Tracker overnight eval second checker; started only during the eval's Gemma pass)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/llama.cpp-cuda
+Environment=LD_LIBRARY_PATH=/opt/llama.cpp-cuda:/usr/local/lib/ollama/cuda_v12
+ExecStart=/opt/llama.cpp-cuda/llama-server \
+  -m /opt/models/gemma4-31b/gemma-4-31b-it-Q8_0.gguf \
+  --alias gemma4-eval \
+  --host 0.0.0.0 \
+  --port 8081 \
+  -c 131072 \
+  -np 1 \
+  -ngl 99 \
+  -fa on \
+  --cache-type-k q8_0 \
+  --cache-type-v q8_0 \
+  --reasoning off \
+  --jinja
+Restart=no
