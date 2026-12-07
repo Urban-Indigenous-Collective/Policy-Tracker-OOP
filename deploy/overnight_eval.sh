@@ -25,7 +25,7 @@ GEMMA_UNIT=gemma4-llama-server.service
 # Settled UIC examples for the per-question pass (kept on the server, not in the public repo)
 # and which versions vote on each answer (release_vote.py).
 PERQ_EXAMPLES="${PERQ_EXAMPLES:-$BASE/perq_examples.json}"
-RELEASE_VOTERS="${RELEASE_VOTERS:-draft,perq,qwen}"
+RELEASE_VOTERS="${RELEASE_VOTERS:-draft,perq,gemma}"
 GEMMA_PORT="${GEMMA_PORT:-8081}"
 GEMMA_MODEL="${GEMMA_MODEL:-gemma4-eval}"
 GEMMA_PRIMARY_LIMIT="${GEMMA_PRIMARY_LIMIT:-400000}"

@@ -119,13 +119,15 @@ class OpenAICompatProvider:
 
     @staticmethod
     def _parse_json_content(content: str) -> dict:
+        # strict=False: models sometimes put a raw tab or newline inside a quoted string
+        # (seen on a long quote in the per-question pass, 2026-12-07); keep the answer.
         content = content.strip()
         try:
-            return json.loads(content)
+            return json.loads(content, strict=False)
         except json.JSONDecodeError:
             match = re.search(r"\{.*\}", content, re.DOTALL)
             if match:
-                return json.loads(match.group())
+                return json.loads(match.group(), strict=False)
             raise ValueError(f"Model did not return valid JSON: {content[:200]}")
 
     def complete_json(self, system: str, user: str, schema: dict | None = None) -> dict:

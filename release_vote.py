@@ -1,16 +1,18 @@
 """Release review: the per-question pass, the three-version vote, shaky-answer flags and
 claim handling (UIC decisions 2026-12-06).
 
-- Every Yes/No/Somewhat answer is given by several differently worded Qwen passes (by
-  default the draft, a per-question pass and the independent re-check). The majority
+- Every Yes/No/Somewhat answer is given by several independent passes (by default the Qwen
+  draft, the Qwen per-question pass and the Gemma 4 re-check). The majority
   answer is proposed; an answer the versions disagree on is "shaky" and is flagged for a
   person instead of holding the whole row.
 - On the 40 gold documents, answers all versions agreed on were right 96% of the time;
   disagreements only 65%. So only the disagreements need a person.
 - Claims (Option A): a pro or con bullet a checker could not verify is dropped; a flagged
   summary sentence is flagged for a person.
-- Gemma checks claims. It votes on answers only if RELEASE_VOTERS includes "gemma" (decide
-  from the report's vote comparison on gold).
+- Gemma 4 replaced the Qwen re-check as the third voter on 2026-12-07: on the 2026-12-07
+  full run it matched or beat it on gold and on the 23 blind-review documents (blind: 98%
+  vs 96% right where all versions agreed, 2 vs 4 wrong answers no version flagged). Both
+  re-checks still check claims. RELEASE_VOTERS overrides the voter set.
 
 Nothing here writes to Airtable.
 """
@@ -147,7 +149,7 @@ def perq_view(row: dict[str, Any] | None) -> dict[str, Any] | None:
 
 # --- the vote ------------------------------------------------------------------------
 
-DEFAULT_VOTERS = ("draft", "perq", "qwen")
+DEFAULT_VOTERS = ("draft", "perq", "gemma")
 VOTER_LABELS = {"draft": "draft", "perq": "per-question pass", "qwen": "Qwen re-check", "gemma": "Gemma re-check"}
 
 
@@ -328,7 +330,8 @@ def decide(item, staged, qwen, gemma, perq, look, *, human_edited, voters: tuple
     bill_data to publish (pro/con bullets that could not be verified removed)."""
     reasons = [
         r for r in ep.hard_gate_reasons(item, staged, qwen, gemma, human_edited=human_edited, second_look=look)
-        if not r.startswith(_REPLACED_REASONS)
+        # substring, not prefix: the claim reason starts with its count ("2 unsupported/...")
+        if not any(x in r for x in _REPLACED_REASONS)
     ]
     if staged and staged.get("status") == "ok" and "perq" in voters and perq_view(perq) is None:
         reasons.append("no per-question pass")
@@ -374,9 +377,9 @@ def decide(item, staged, qwen, gemma, perq, look, *, human_edited, voters: tuple
 # --- gold: how each voter set would do ---------------------------------------------------
 
 VOTER_SETS_TO_COMPARE = (
+    ("draft", "perq", "gemma"),
     ("draft", "perq", "qwen"),
     ("draft", "perq", "qwen", "gemma"),
-    ("draft", "perq", "gemma"),
     ("draft", "qwen", "gemma"),
 )
 

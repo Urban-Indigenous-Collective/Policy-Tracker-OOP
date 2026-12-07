@@ -65,7 +65,7 @@ def test_three_way_split_or_missing_version_falls_back_to_the_draft_and_is_shaky
 
 def test_voters_come_from_env_and_ignore_unknown_names(monkeypatch):
     monkeypatch.delenv("RELEASE_VOTERS", raising=False)
-    assert rv.configured_voters() == ("draft", "perq", "qwen")
+    assert rv.configured_voters() == ("draft", "perq", "gemma")
     monkeypatch.setenv("RELEASE_VOTERS", "draft, perq, qwen, gemma, bogus")
     assert rv.configured_voters() == ("draft", "perq", "qwen", "gemma")
 
@@ -131,6 +131,19 @@ def test_shaky_answer_and_flagged_summary_need_a_check_not_a_hold():
     assert 'Summary sentence to confirm: "Appropriates $5 million."' in text
     assert 'Removed automatically' in text and "Funds training for officers." in text
     assert d["bill_data"]["UIC Pros"] == "1. Creates a task force."
+
+
+def test_counted_claim_reason_becomes_a_flag_not_a_hold():
+    # The hard gate words this reason with its count first ("2 unsupported/contradicted
+    # claim(s)"); on the 2026-12-07 run a prefix match missed it and held 9 of 25 rows.
+    q = _score()
+    q["claimcheck"]["claims"] = [_claim("summary", "Appropriates $5 million."), _claim("pro", "Funds training for officers")]
+    q["claimcheck"]["n_unsupported"] = 2
+    staged = _with_bill_data(_staged())
+    assert any("unsupported/contradicted claim" in r for r in ep.hard_gate_reasons(_item(), staged, q, _score(), human_edited=False))
+    d = rv.decide(_item(), staged, q, _score(), _perq(), None, human_edited=False, voters=VOTERS)
+    assert not any("unsupported" in r for r in d["reasons"])
+    assert d["decision"] == "needs check" and d["flags_open"] == 1  # the summary sentence; the bullet is dropped
 
 
 def test_other_gates_still_hold_and_missing_per_question_pass_holds():
