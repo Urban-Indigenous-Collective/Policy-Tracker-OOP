@@ -17,8 +17,11 @@ OUT="$BASE/data_eval"
 LOG="$BASE/logs/run-$RUN_DATE.log"
 IMAGE="${EVAL_IMAGE:-policy-tracker-web:latest}"
 QWEN_UNIT=qwen36-llama-server.service
-GEMMA_MODEL="${GEMMA_MODEL:-gemma3-eval}"
-GEMMA_PRIMARY_LIMIT="${GEMMA_PRIMARY_LIMIT:-90000}"
+# Second checker: Gemma 4 31B (Q8). It gets the same document room as Qwen; Gemma 3 was capped
+# at 32K tokens and 90K characters, which cut long bills short (found 2026-12-06).
+GEMMA_MODEL="${GEMMA_MODEL:-gemma4-eval}"
+GEMMA_PRIMARY_LIMIT="${GEMMA_PRIMARY_LIMIT:-400000}"
+GEMMA_CONTEXT_TOKENS="${GEMMA_CONTEXT_TOKENS:-131072}"
 # Reviewed-set check (daytime): FROM_RUN=<date of an earlier run> re-uses its saved list;
 # SKIP_NIGHTLY_WAIT=1 skips waiting for the 2 AM run; NO_SLACK_REPORT=1 keeps the report out of Slack.
 FROM_RUN="${FROM_RUN:-}"
@@ -213,7 +216,7 @@ if wait_for_nightly; then
       ( sleep "$left"; log "Gemma deadline $GEMMA_DEADLINE reached; stopping the Gemma pass"; docker stop -t 30 "pt-eval-score-$$" >/dev/null 2>&1 ) &
       WATCHDOG=$!
     fi
-    LLM_MAX_CONTEXT_TOKENS=32768 stage score --tag gemma --base-url http://host.docker.internal:11434/v1 \
+    LLM_MAX_CONTEXT_TOKENS="$GEMMA_CONTEXT_TOKENS" stage score --tag gemma --base-url http://host.docker.internal:11434/v1 \
       --model-name "$GEMMA_MODEL" --primary-limit "$GEMMA_PRIMARY_LIMIT" || log "Gemma scoring exited non-zero"
     [ -n "$WATCHDOG" ] && kill "$WATCHDOG" 2>/dev/null
   else

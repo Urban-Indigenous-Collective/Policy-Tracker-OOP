@@ -1,7 +1,7 @@
 # S3: human label only — the part someone actually chooses. The operative cache-busting
 # value is ``bill_analyzer.PROMPT_VERSION``, which appends a hash of every prompt string
 # and schema so an edited prompt busts the cache even if nobody remembers to bump this.
-PROMPT_VERSION_LABEL = "v12-narrowed-rulings"
+PROMPT_VERSION_LABEL = "v14-mechanisms-split"
 
 # UIC's rule for "Gender Inclusive Language?" (confirmed 2026-12-01). One wording, used
 # by the drafter and by the independent re-check so they cannot drift apart.
@@ -117,7 +117,28 @@ MECHANISMS_RUBRIC = (
     "that expressly continues a body or its work also extends that body's reporting; "
     "funding alone does not. A promised public publication coming out of the effort the "
     "document reports (for example best practices from a roundtable) counts. Citing an "
-    "existing report does not count, but name it in the explanation."
+    "existing report does not count, but name it in the explanation. The category is about "
+    "public accountability: whether people can see data or results to judge whether the "
+    "effort works. So it is also Yes when the document requires a role, office or program "
+    "whose stated duties include actually collecting, gathering or tracking case data, or "
+    "improving how cases are recorded; gives a "
+    "standing office or body the duty to share information about cases with Tribes, "
+    "communities, the media or the public; or publishes the program's own reports, data or "
+    "data-gathering plans, as a program page or clearinghouse that hosts the program's own "
+    "reports or data does (citing someone else's report still does not count). In a bill or "
+    "other binding document, a duty only to recommend what data is needed or to develop best "
+    "practices about data is advice, not data collection, and does not count. A resolution "
+    "is nonbinding, so its request for research, data, or recommendations about data counts "
+    "as Yes, and the explanation says it is only a request. Funding an office does not bring "
+    "in its governing law's data or reporting duties; only continuing, extending or amending "
+    "them does. It is not a "
+    "mechanism when the only reports are individual ones, such as a missing-person report to "
+    "police, an incoming abuse report, or the conditions for activating an alert; an alert "
+    "system or hotline is a response tool. A whereas that only says data is lacking does not "
+    "count. Continuing a body extends its reporting only when its governing law requires "
+    "ongoing reports (for example yearly) or the document continues its ongoing "
+    "recommendations; when that law required one report by a date already set, extending the "
+    "body's life alone is No. Either way the explanation says the answer rests on that law."
 )
 PREVENTION_RUBRIC = (
     "Prevention efforts is Yes when the document requires or funds training, education, "
