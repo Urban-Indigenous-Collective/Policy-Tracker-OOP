@@ -519,6 +519,31 @@ def evidence_anchored(evidence: str, source: str) -> bool:
     return bool(short) and all(f in source_words for f in short)
 
 
+_CITATIONS = (
+    re.compile(r"Executive Order\s+(?:No\.\s*)?\d+", re.I),
+    re.compile(r"Pub(?:lic)?\.?\s*L(?:aw)?\.?\s*(?:No\.\s*)?\d+[-–]\d+", re.I),
+    re.compile(r"§+\s*\d[\w.\-]*"),
+    re.compile(r"\b\d+[A-Z]?(?:-\d+[A-Z]?(?:\.\d+)?){2,}\b"),
+    re.compile(r"\b(?:[A-Z][\w'’]+\s+){1,6}Act\b"),
+)
+# Only verbs a citation alone can prove; "implements" or "funds" need more than a name.
+_REFERENCE_VERB = re.compile(r"\b(referenc|cites?\b|citing|amend|names?\b|mention)\w*", re.I)
+
+
+def citation_found(claim: str, source: str) -> bool:
+    """A claim that only says the document references, cites or amends a named law,
+    order or code section is supported when that citation appears in a source, even if the
+    checker quoted it badly (2026-12-06: Savanna's Act, EO 14053 and 'AMENDS: 63I-2-236'
+    were flagged though the text has them)."""
+    if not _REFERENCE_VERB.search(claim or ""):
+        return False
+    cites = [m.group(0) for p in _CITATIONS for m in p.finditer(claim or "")]
+    if not cites:
+        return False
+    src = _words(source)
+    return all(_words(c).strip() and _words(c) in src for c in cites)
+
+
 def parse_claimcheck(raw: dict[str, Any], source: str, *, truncated: bool = False) -> dict[str, Any]:
     """Apply the code-side rules to the model's verdicts.
 
@@ -556,6 +581,9 @@ def parse_claimcheck(raw: dict[str, Any], source: str, *, truncated: bool = Fals
             verdict = "unsupported" if truncated else "supported"
         else:
             verdict = "supported" if anchored else "unsupported"
+        cited = False
+        if verdict == "unsupported" and kind == "fact" and citation_found(claim, source):
+            verdict, cited = "supported", True
         claims.append(
             {
                 "where": str(c.get("where") or ""),
@@ -565,6 +593,7 @@ def parse_claimcheck(raw: dict[str, Any], source: str, *, truncated: bool = Fals
                 "verdict": verdict,
                 "evidence": evidence,
                 "evidence_anchored": anchored,
+                "citation_found": cited,
             }
         )
     checked = [c for c in claims if c["verdict"] != "opinion"]

@@ -185,7 +185,8 @@ def test_score_gold_threshold_dev_then_test_and_resolution():
     staged = {rid: {**_staged(), "record_id": rid, "role": "gold"} for rid in items}
     qwen = {rid: _score() for rid in items}
     gemma = {rid: _score({"gender_inclusive": "Yes"}) if rid == "rec3" else _score() for rid in items}
-    result = score_gold(items, staged, qwen, gemma)
+    perq = {rid: {"status": "ok", "answers": {k: {"answer": "No"} for k in ep.EVAL_FIELDS}} for rid in items}
+    result = score_gold(items, staged, qwen, gemma, perq=perq, voters=("draft", "perq", "qwen"))
     bill = result["thresholds"]["bill"]
     assert bill["threshold"] is not None
     assert result["discrepancy_resolution"]["gender_inclusive"]["qwen_right"] == 1
@@ -217,7 +218,7 @@ def test_report_and_slack_message(tmp_path, monkeypatch):
     monkeypatch.setenv("EVAL_HOST_OUT", "/opt/policy-tracker-eval/data_eval")
     paths = write_release_report(tmp_path, "2026-12-01", rows, gold, 7, sha="abc123def456", timing={})
     md = paths["md"].read_text()
-    assert "1 release candidates, 1 held" in md
+    assert "1 release candidates, 0 need a check, 1 held" in md
     assert "resolution" in md and "no — no resolution threshold" in md
     assert "model disagreement" in md
     assert json.loads(paths["json"].read_text())["records"][0]["record_id"] == "recA"
@@ -227,7 +228,7 @@ def test_report_and_slack_message(tmp_path, monkeypatch):
     assert notifier.notify_release_report(paths["summary"])
     payload = notifier._post.call_args.args[0]
     text = "\n".join(b["text"]["text"] for b in payload["blocks"])
-    assert "1 release candidates, 1 held" in text
+    assert "1 release candidates, 0 need a check (0 flagged items), 1 held" in text
     assert "A bill" in text
     assert "bill: threshold 0.90" in text
     assert "resolution: not releasing" in text

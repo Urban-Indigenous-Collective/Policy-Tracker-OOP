@@ -27,6 +27,9 @@ sys.path.insert(0, str(ROOT))
 import eval_pipeline as ep  # noqa: E402
 
 MODELS = ("draft", "qwen", "gemma")
+# Answer-only versions (no categories, document type or lineage): the per-question pass and
+# the vote's proposed answers.
+ANSWER_MODELS = ("perq", "vote")
 
 
 def _views(staged, qwen, gemma) -> dict[str, dict | None]:
@@ -66,8 +69,13 @@ def _finish(m: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def score_gold(items, staged, qwen, gemma, *, sha: str = "") -> dict[str, Any]:
-    metrics = {model: {split: _blank_metrics() for split in ("dev", "test")} for model in MODELS}
+def score_gold(items, staged, qwen, gemma, *, sha: str = "", perq=None, voters=None) -> dict[str, Any]:
+    import release_vote as rv
+
+    perq = perq or {}
+    voters = tuple(voters or rv.configured_voters())
+    metrics = {model: {split: _blank_metrics() for split in ("dev", "test")} for model in (*MODELS, *ANSWER_MODELS)}
+    vote_records: list[dict[str, Any]] = []
     resolution = {f: {"qwen_right": 0, "gemma_right": 0, "both_wrong": 0} for f in ep.AGREEMENT_FIELDS}
     per_type: dict[str, dict[str, list[int]]] = {"dev": {}, "test": {}}
     threshold_rows: dict[str, dict[str, list[dict]]] = {"dev": {}, "test": {}}
@@ -125,16 +133,40 @@ def score_gold(items, staged, qwen, gemma, *, sha: str = "") -> dict[str, Any]:
         bucket = per_type[split].setdefault(item["doc_type"], [0, 0])
         bucket[0] += matches
         bucket[1] += total
-        conf = ep.record_confidence(s, q, g)
-        threshold_rows[split].setdefault(item["doc_type"], []).append(
-            {
-                "gold_no": item["gold_no"],
-                "score": conf.score,
-                "eval_matches": matches,
-                "eval_total": total,
-                "n_unsupported": conf.n_unsupported,
-            }
-        )
+
+        # The vote: answers every version agrees on are released as they are; shaky answers
+        # go to a person. Thresholds are chosen on the rows that would release untouched.
+        all_views = rv.views_for(s, q, g, perq.get(rid))
+        votes = rv.vote_fields(all_views, voters)
+        vote_view = {k: v["answer"] for k, v in votes.items()}
+        for model, v in (("perq", all_views["perq"]), ("vote", vote_view)):
+            if v is None:
+                continue
+            m = metrics[model][split]
+            for k in ep.EVAL_FIELDS:
+                if human.get(k) is None or v.get(k) is None:
+                    continue
+                cell = m["evals"][k]
+                cell["n"] += 1
+                cell["agree"] += int(v[k] == human[k])
+                cell["weighted_error"] += ep.answer_error_weight(v[k], human[k])
+        vote_records.append({"human": human, "views": all_views})
+        checks = [("Qwen", (q or {}).get("claimcheck")), ("Gemma", (g or {}).get("claimcheck"))]
+        _, dropped, claim_flags = rv.apply_option_a(s.get("bill_data") or {}, rv.flagged_claims(checks))
+        shaky = sum(1 for v in votes.values() if v["shaky"])
+        conf = rv.vote_confidence(s, q, g, perq.get(rid), voters, n_summary_flags=len(claim_flags), n_dropped=len(dropped))
+        if not shaky and not claim_flags:
+            vm = sum(1 for k in ep.EVAL_FIELDS if human.get(k) is not None and vote_view.get(k) == human[k])
+            vt = sum(1 for k in ep.EVAL_FIELDS if human.get(k) is not None)
+            threshold_rows[split].setdefault(item["doc_type"], []).append(
+                {
+                    "gold_no": item["gold_no"],
+                    "score": conf.score,
+                    "eval_matches": vm,
+                    "eval_total": vt,
+                    "n_unsupported": conf.n_unsupported,
+                }
+            )
         gold_rows.append({"gold_no": item["gold_no"], "split": split, "human": human, **views})
 
     thresholds = {}
@@ -168,6 +200,8 @@ def score_gold(items, staged, qwen, gemma, *, sha: str = "") -> dict[str, Any]:
     return {
         "sha": sha,
         "metrics": {model: {split: _finish(m) for split, m in by.items()} for model, by in metrics.items()},
+        "voters": "+".join(voters),
+        "voter_sets": rv.compare_voter_sets(vote_records),
         "draft_accuracy_by_type": {
             split: {t: {"matches": v[0], "total": v[1], "accuracy": round(v[0] / v[1], 3) if v[1] else None} for t, v in d.items()}
             for split, d in per_type.items()
@@ -191,6 +225,7 @@ def main() -> int:
         ep.latest_by_record(ep.read_jsonl(rd / "staging.jsonl")),
         ep.latest_by_record(ep.read_jsonl(rd / "score-qwen.jsonl")),
         ep.latest_by_record(ep.read_jsonl(rd / "score-gemma.jsonl")),
+        perq=ep.latest_by_record(ep.read_jsonl(rd / "perq.jsonl")),
     )
     print(json.dumps(result, indent=2, default=str))
     return 0

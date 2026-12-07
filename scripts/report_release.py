@@ -10,8 +10,9 @@ from typing import Any
 
 CSV_COLUMNS = (
     "decision", "record_id", "state", "doc_type", "title", "score", "agreement",
-    "claim_precision", "hold_reasons", "url", "summary",
+    "claim_precision", "flags_open", "needs_check", "dropped_bullets", "hold_reasons", "url", "summary",
 )
+_ORDER = {"release": 0, "needs check": 1, "hold": 2}
 
 
 def _pct(value) -> str:
@@ -23,6 +24,7 @@ def write_release_report(
     *, sha: str, timing: dict[str, Any],
 ) -> dict[str, Any]:
     release = [r for r in rows if r["decision"] == "release"]
+    check = [r for r in rows if r["decision"] == "needs check"]
     held = [r for r in rows if r["decision"] == "hold"]
     reasons = Counter()
     for r in held:
@@ -36,7 +38,7 @@ def write_release_report(
     with open(csv_path, "w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=CSV_COLUMNS, extrasaction="ignore")
         writer.writeheader()
-        for r in sorted(rows, key=lambda r: (r["decision"] != "release", -(r["score"] or 0))):
+        for r in sorted(rows, key=lambda r: (_ORDER.get(r["decision"], 3), r.get("flags_open") or 0, -(r["score"] or 0))):
             writer.writerow(r)
     # The JSON keeps the staged Airtable-ready fields: releasing a record must publish the
     # analysis that was scored here, not the older text still sitting in Pending.
@@ -49,7 +51,11 @@ def write_release_report(
         "",
         f"Code: `{sha[:12]}`. Nothing has been written to Airtable. Approve or reject this batch as a whole.",
         "",
-        f"**{len(release)} release candidates, {len(held)} held** (of {len(rows)} Pending Review bills/resolutions).",
+        f"**{len(release)} release candidates, {len(check)} need a check, {len(held)} held** (of {len(rows)} Pending Review bills/resolutions).",
+        "",
+        "A row that needs a check releases once a person confirms or corrects only its flagged items: "
+        "answers the versions disagreed on and summary sentences no source supported. Pro and con "
+        "bullets no source supported were removed and are listed for information.",
         "",
         "## Gold test-split accuracy (Qwen draft vs reviewers, 5 Yes/No answers)",
         "",
@@ -76,15 +82,32 @@ def write_release_report(
             f"{_pct(t.get('test_accuracy_above'))} | {'yes' if t['release_enabled'] else 'no — ' + t.get('why_disabled', '')} |"
         )
     lines += ["", "## Model scores on gold (dev / test)", "", "| Model | Evals dev | Evals test | Law/EO exact test | Other lineage recall test |", "|---|---|---|---|---|"]
-    for model, label in (("draft", "Qwen draft"), ("qwen", "Qwen re-check"), ("gemma", "Gemma")):
+    for model, label in (("draft", "Qwen draft"), ("perq", "Qwen per-question"), ("qwen", "Qwen re-check"), ("gemma", "Gemma"), ("vote", f"Vote ({gold.get('voters', '')})")):
+        if model not in m:
+            continue
         d, t = m[model]["dev"], m[model]["test"]
         lines.append(
             f"| {label} | {_pct(d['evals_overall_accuracy'])} | {_pct(t['evals_overall_accuracy'])} | "
-            f"{_pct(t['law_or_eo_exact']['accuracy'])} | {_pct(t['other_lineage_recall'])} |"
+            f"{_pct(t['law_or_eo_exact']['accuracy']) if model in ('draft', 'qwen', 'gemma') else '-'} | "
+            f"{_pct(t['other_lineage_recall']) if model in ('draft', 'qwen', 'gemma') else '-'} |"
         )
+    if gold.get("voter_sets"):
+        lines += [
+            "", "## Which versions should vote (all gold)", "",
+            "| Voters | Docs | Accuracy | When all agree | Answers to check | Docs with nothing to check | After checking |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for v in gold["voter_sets"]:
+            lines.append(
+                f"| {v['voters']} | {v['documents']} | {_pct(v['accuracy'])} | {_pct(v['all_agree_accuracy'])} "
+                f"({v['all_agree_answers']}) | {v['shaky_answers']} | {v['documents_without_flags']} | {_pct(v['accuracy_after_check'])} |"
+            )
     lines += ["", "## Release candidates", "", "| Score | State | Title | Record |", "|---|---|---|---|"]
     for r in sorted(release, key=lambda r: -r["score"]):
         lines.append(f"| {r['score']:.2f} | {r['state']} | {r['title'][:90]} | {r['record_id']} |")
+    lines += ["", "## Need a check", "", "| Flags | State | Title | Record |", "|---|---|---|---|"]
+    for r in sorted(check, key=lambda r: r.get("flags_open") or 0):
+        lines.append(f"| {r.get('flags_open')} | {r['state']} | {r['title'][:90]} | {r['record_id']} |")
     lines += ["", "## Held records", "", "| Reason | Count |", "|---|---|"]
     for reason, n in reasons.most_common():
         lines.append(f"| {reason} | {n} |")
@@ -117,6 +140,8 @@ def write_release_report(
         "run_date": run_date,
         "sha": sha[:12],
         "release": len(release),
+        "needs_check": len(check),
+        "flags_open": sum(r.get("flags_open") or 0 for r in check),
         "held": len(held),
         "top_hold_reasons": reasons.most_common(5),
         "thresholds": {k: {"threshold": v["threshold"], "release_enabled": v["release_enabled"], "why": v.get("why_disabled", "")} for k, v in th.items()},

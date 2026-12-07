@@ -346,6 +346,49 @@ def cmd_second_look(args) -> int:
     return 0
 
 
+# --- per-question pass ----------------------------------------------------------
+
+
+def cmd_perq(args) -> int:
+    """Each question asked on its own (quotes first, settled examples, keyword hints): the
+    second Qwen version in the release vote. Resumable."""
+    import release_vote as rv
+    from llm.openai_compat import OpenAICompatProvider
+
+    rd = run_dir(args)
+    out = rd / "perq.jsonl"
+    done = {r["record_id"] for r in ep.read_jsonl(out) if r.get("status") == "ok"}
+    staged = [r for r in ep.latest_by_record(ep.read_jsonl(rd / "staging.jsonl")).values() if r.get("status") == "ok"]
+    staged.sort(key=lambda r: (r["role"] != "gold", r["record_id"]))
+    todo = [s for s in staged if s["record_id"] not in done]
+    if args.limit:
+        todo = todo[: args.limit]
+    examples = rv.load_examples()
+    logger.info("per-question pass: %d records, %d example sets", len(todo), len(examples))
+    provider = OpenAICompatProvider(base_url=args.base_url, model=args.model_name)
+    for n, s in enumerate(todo, 1):
+        rid = s["record_id"]
+        row = {"record_id": rid, "role": s["role"], "model": args.model_name, "answers": {}}
+        started = time.monotonic()
+        try:
+            texts = json.loads((rd / "texts" / f"{rid}.json").read_text())
+            primary, related = texts["primary"], texts["related"]
+            source = f"{primary}\n{related}"
+            truncated = False
+            for q in ep.EVAL_FIELDS:
+                user, cut = rv.build_perq_user(q, rid, primary, related, ep.sponsor_note(s), examples)
+                truncated = truncated or cut
+                row["answers"][q] = rv.parse_perq(_complete(provider, rv.PERQ_SYSTEM, user, rv.PERQ_SCHEMA), source)
+            row["truncated"] = truncated
+            row["status"] = "ok" if all(a.get("answer") for a in row["answers"].values()) else "incomplete"
+        except Exception as exc:  # noqa: BLE001
+            row.update(status="error", error=f"{type(exc).__name__}: {exc}"[:2000])
+        row["seconds"] = round(time.monotonic() - started, 1)
+        ep.append_jsonl(out, row)
+        logger.info("[perq %d/%d] %s %s %.0fs", n, len(todo), rid, row["status"], row["seconds"])
+    return 0
+
+
 # --- report ---------------------------------------------------------------------
 
 
@@ -367,7 +410,11 @@ def cmd_report(args) -> int:
             ep.append_jsonl(disc_path, {"record_id": rid, "role": items.get(rid, {}).get("role"), **d})
             n_disc += 1
 
-    gold = score_gold(items, staged, qwen, gemma, sha=git_sha())
+    import release_vote as rv
+
+    perq = ep.latest_by_record(ep.read_jsonl(rd / "perq.jsonl"))
+    voters = rv.configured_voters()
+    gold = score_gold(items, staged, qwen, gemma, sha=git_sha(), perq=perq, voters=voters)
     (rd / f"gold-{git_sha()[:12]}.json").write_text(json.dumps(gold, indent=2, default=str))
 
     looks = ep.latest_by_record(ep.read_jsonl(rd / "second-look.jsonl"))
@@ -377,17 +424,17 @@ def cmd_report(args) -> int:
     for rid, item in items.items():
         if item["role"] != "backlog":
             continue
-        s, q, g = staged.get(rid), qwen.get(rid), gemma.get(rid)
-        reasons = ep.hard_gate_reasons(
-            item, s, q, g, human_edited=edited.get(rid), second_look=looks.get(rid)
-        )
-        conf = ep.record_confidence(s, q, g) if s and s.get("status") == "ok" else None
+        s = staged.get(rid)
+        d = rv.decide(item, s, qwen.get(rid), gemma.get(rid), perq.get(rid), looks.get(rid), human_edited=edited.get(rid), voters=voters)
+        reasons, conf, decision = d["reasons"], d["conf"], d["decision"]
         th = thresholds.get(item["doc_type"], {})
-        if conf is not None and not reasons:
+        if decision == "release":
             if not th.get("release_enabled"):
                 reasons.append(th.get("why_disabled") or "no validated threshold for this type")
             elif conf.score < th["threshold"]:
                 reasons.append(f"score {conf.score:.2f} below threshold {th['threshold']:.2f}")
+            if reasons:
+                decision = "hold"
         rows.append(
             {
                 "record_id": rid,
@@ -395,13 +442,16 @@ def cmd_report(args) -> int:
                 "title": item["title"],
                 "doc_type": item["doc_type"],
                 "url": item["url"],
-                "decision": "release" if not reasons else "hold",
+                "decision": decision,
                 "score": conf.score if conf else "",
                 "agreement": conf.agreement if conf else "",
                 "claim_precision": conf.claim_precision if conf else "",
                 "hold_reasons": "; ".join(reasons),
+                "flags_open": d["flags_open"],
+                "needs_check": d["needs_check"],
+                "dropped_bullets": len(d["dropped"]),
                 "summary": ((s or {}).get("compiled") or {}).get("chat_summary", ""),
-                "bill_data": (s or {}).get("bill_data"),
+                "bill_data": d["bill_data"],
             }
         )
     from report_release import write_release_report
@@ -439,7 +489,7 @@ def _human_edits(rd: Path, items: dict) -> dict[str, bool | None]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "report"])
+    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "perq", "report"])
     parser.add_argument("--from-run", default="")
     parser.add_argument("--out", default=str(ROOT / "data" / "eval"))
     parser.add_argument("--run-date", default=date.today().isoformat())
@@ -457,7 +507,7 @@ def main() -> int:
     load_dotenv(ROOT / ".env")
     block_airtable_writes()
     sys.path.insert(0, str(ROOT / "scripts"))
-    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "report": cmd_report}[
+    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "perq": cmd_perq, "report": cmd_report}[
         args.stage
     ](args)
 

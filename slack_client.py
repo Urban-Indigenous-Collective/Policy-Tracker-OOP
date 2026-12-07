@@ -441,7 +441,8 @@ class SlackNotifier:
         """Overnight eval: post the release report headline so it doesn't have to be found."""
         lines = [
             f"*MMIP release report {summary.get('run_date', '')}* (code `{summary.get('sha', '')}`)",
-            f"{summary.get('release', 0)} release candidates, {summary.get('held', 0)} held. "
+            f"{summary.get('release', 0)} release candidates, {summary.get('needs_check', 0)} need a check "
+            f"({summary.get('flags_open', 0)} flagged items), {summary.get('held', 0)} held. "
             "Nothing published until you approve the batch.",
         ]
         acc = summary.get("test_accuracy") or {}
