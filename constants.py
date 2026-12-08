@@ -45,6 +45,9 @@ CENTERING_RUBRIC = (
     "relatives is Somewhat when its governing law only lets it coordinate with Tribes. That "
     "exception covers only such a missing and murdered office; a required consultation or "
     "partnership with an Indian affairs commission or council is still Yes."
+    " In a press release, a liaison, coordinator or other staff role whose job is working "
+    "with Tribes or Indigenous communities counts toward centering, and so do consultations "
+    "or partnerships the release lays out as planned work."
 )
 SURVIVOR_RUBRIC = (
     "Survivor / relative input asks whether people who have lived it, survivors and "
@@ -55,9 +58,14 @@ SURVIVOR_RUBRIC = (
     "advocates for victims or families, optional or urged inclusion, or outreach to "
     "communities in order to learn from their experience, or an official's stated "
     "commitment to rethink or change how the office works with survivors or next of kin "
-    "(general sympathy or promises of support do not count). A staff role that only helps "
-    "families, such as a required advocate or case navigator inside a unit, is a service "
-    "and not input. When the document reports a meeting or event, count who it, or a "
+    "(general sympathy or promises of support do not count). A dedicated role, office or "
+    "program whose stated duties include working directly with families or survivors, such "
+    "as helping them search for or report a missing loved one, training them to do so, or "
+    "guiding them through a case, is Somewhat: they are served directly but do not shape "
+    "the work. Base this on the document's own words about the role, not on who holds it. "
+    "A general victim advocate seat on a team that is not about missing or murdered "
+    "Indigenous people does not count, and neither does a prosecutor or other official "
+    "added to a team. When the document reports a meeting or event, count who it, or a "
     "verified official account of the same event in the Related context, says attended. "
     "No when survivors and relatives "
     "are only served, mourned or mentioned, or when only governments, agencies or law "
@@ -74,6 +82,11 @@ SURVIVOR_RUBRIC = (
     "funds, continues or amends the body itself: a document that only requires consulting a "
     "body that seats survivors or families, or that responds to such a body's "
     "recommendations, is Somewhat."
+    " In a press release, at an MMIP event or on an MMIP body, 'a survivor' or 'survivors' "
+    "means Indigenous survivors, and an event the release announces where participants hear "
+    "from a survivor counts as Yes. A release's quote about serving or mourning victims and "
+    "families is not input; a dedicated role whose stated job is working with families is "
+    "Somewhat, as above."
 )
 REPRESENTATION_RUBRIC = (
     "Indigenous representation asks one thing: does an Indigenous voice have a seat? Yes "
@@ -104,6 +117,11 @@ REPRESENTATION_RUBRIC = (
     "example by a liaison or coordinator who need not be Indigenous), when Indigenous "
     "organizations are only listed as places to get help, when the only Indigenous "
     "involvement is a sponsor, or when Indigenous people are only the subject."
+    " In a press release, participation the release lays out for future work counts the "
+    "same as participation that already happened. A liaison or coordinator who works with "
+    "Tribes is not Indigenous representation (it counts toward centering instead). A named "
+    "official or staff member counts as Indigenous only when UIC's database, given with the "
+    "document, lists them; never infer identity from a name."
 )
 MECHANISMS_RUBRIC = (
     "Mechanisms for evaluation is Yes when the document requires reporting (including a "
@@ -139,6 +157,13 @@ MECHANISMS_RUBRIC = (
     "ongoing reports (for example yearly) or the document continues its ongoing "
     "recommendations; when that law required one report by a date already set, extending the "
     "body's life alone is No. Either way the explanation says the answer rests on that law."
+    " In a press release: Yes when someone will actually collect, track or improve case "
+    "data, or results will be shared or published, including the office's own published "
+    "report or its formal response to a commission's recommendations; Somewhat when the "
+    "release only studies or researches data practices, or folds lessons learned from a "
+    "pilot into guides without reporting the lessons themselves; No when it only cites data, "
+    "when the only reports are individual missing-person reports or alerts, or when outcomes "
+    "are only discussed at an event."
 )
 PREVENTION_RUBRIC = (
     "Prevention efforts is Yes when the document requires or funds training, education, "
@@ -155,9 +180,18 @@ PREVENTION_RUBRIC = (
     "own, such as an alert system, a hotline, or a way to report a missing person, is not "
     "prevention, and neither is ongoing communication with Tribes. That exception covers "
     "only the tool itself: training, education or outreach that the document requires or "
-    "funds still counts as prevention, including training for law enforcement, "
-    "investigators, prosecutors or victim advocates on handling these cases. An "
+    "funds still counts as prevention when it aims to stop harm before it happens. Training "
+    "for law enforcement, investigators, prosecutors or victim advocates counts only when "
+    "the text shows that preventive aim, such as spotting trafficking or people at risk, "
+    "intervening in high-risk situations, or community safety; training to find, report, "
+    "investigate, prosecute or respond to cases that already happened (for example using "
+    "missing person databases such as NamUs, or responding to reports) is response, not "
+    "prevention. A stated prevention goal counts only when it is about the document's own "
+    "subject, not background or context. An "
     "awareness-day resolution that also asks for a study or action of the kind above counts."
+    " In a press release, a stated prevention goal or planned prevention work counts when it "
+    "is about the release's own subject; prevention mentioned as background or context for "
+    "the reader does not."
 )
 PARENT_RULE = (
     "When the document implements, funds, extends or amends an enacted parent law or order "
@@ -171,6 +205,9 @@ PARENT_RULE = (
     "judged on its own text for those three. Gender-inclusive language is judged only on "
     "the wording the document itself uses. Mechanisms for evaluation is judged on what the "
     "document itself requires or changes, as its own rubric says."
+    " In a press release, judge the release's own subject: work the release lists as the "
+    "office's own, including a commission or body its staff served on, counts; other "
+    "agencies' work or past work mentioned as background does not."
 )
 CATEGORY_RUBRIC = (
     "Categories (choose every one that applies). Taskforce: creates, continues, funds or "

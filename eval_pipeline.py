@@ -8,7 +8,9 @@ decision is a report a person approves.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,7 +27,11 @@ EVAL_FIELDS: dict[str, str] = {
     "indigenous_representation": "Indigenous Representation Required?",
 }
 
-RELEASE_TYPES = ("bill", "resolution")
+# Document types a run releases. Bill runs keep the default; the press release pass sets
+# EVAL_RELEASE_TYPES=press_release.
+RELEASE_TYPES = tuple(
+    t.strip() for t in os.getenv("EVAL_RELEASE_TYPES", "bill,resolution").split(",") if t.strip()
+)
 
 # Rushika Dias's gold bills (GOLD_SET.md #19-25, both #24 rows): her sheet values were
 # applied by hand; they are scored as gold but never reanalyzed into release.
@@ -300,6 +306,93 @@ def select_work_items(
     return items, counts
 
 
+# --- blind-review documents as gold (UIC, 2026-12-07) -------------------------------------
+# UIC answered these documents blind (without seeing the AI's answers). The answers stay on
+# the server (the repo is public); only the record ids and split live in the gold file there.
+
+NOT_IN_TRACKER = "Doesn't belong"
+
+
+def build_blind_gold(
+    answer_rows: Iterable[dict[str, str]], doc_types: dict[str, str], example_uses: dict[str, int] | None = None
+) -> dict[str, Any]:
+    """UIC's blind-review answers -> fixed gold entries with a dev/test split, plus the
+    documents UIC ruled don't belong in the tracker.
+
+    Within each document type the test half takes the documents least used as per-question
+    examples (ties broken by a hash of the record id), so the examples can come from the dev
+    half without losing most of them. The split never looks at model output."""
+    docs: dict[str, dict[str, Any]] = {}
+    for row in answer_rows:
+        d = docs.setdefault(row["record_id"], {"record_id": row["record_id"], "document": row["document"], "human": {}})
+        d["human"][row["question"]] = row["answer"]
+    uses = example_uses or {}
+    entries: list[dict[str, Any]] = []
+    excluded: list[str] = []
+    for n, d in enumerate(docs.values(), 1):
+        if NOT_IN_TRACKER in d["human"].values():
+            excluded.append(d["record_id"])
+            continue
+        entries.append({**d, "gold_no": f"B{n}", "doc_type": doc_types.get(d["record_id"], "")})
+    for doc_type in sorted({e["doc_type"] for e in entries}):
+        group = sorted(
+            (e for e in entries if e["doc_type"] == doc_type),
+            key=lambda e: (uses.get(e["record_id"], 0), hashlib.sha256(e["record_id"].encode()).hexdigest()),
+        )
+        n_test = len(group) // 2
+        for k, e in enumerate(group):
+            e["split"] = "test" if k < n_test else "dev"
+    return {"entries": entries, "excluded": excluded}
+
+
+def merge_blind_gold(
+    items: list[dict[str, Any]], blind: dict[str, Any], snapshot: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """Make the blind-review documents gold (scored, never released) and drop the ones UIC
+    ruled don't belong. A document already published to Live is found in the snapshot. They
+    have no lineage labels, so lineage metrics skip them (lineage_labels False)."""
+    excluded = set(blind.get("excluded") or [])
+    out = []
+    for item in items:
+        item = dict(item)
+        if item["record_id"] in excluded:
+            item.update(role="excluded", split="excluded")
+        out.append(item)
+    by_id = {i["record_id"]: i for i in out}
+    records: dict[str, tuple[str, dict[str, Any]]] = {}
+    for key, table in (("pending", "Pending"), ("live", "Live")):
+        for rec in (snapshot or {}).get(key) or []:
+            records[rec["id"]] = (table, rec)
+    for e in blind.get("entries") or []:
+        gold = {
+            "role": "gold",
+            "gold_no": e["gold_no"],
+            "split": e["split"],
+            "doc_type": e["doc_type"],
+            "human": dict(e["human"]),
+            "gold_law_or_eo": "",
+            "gold_other_lineage": [],
+            "lineage_labels": False,
+        }
+        if e["record_id"] in by_id:
+            by_id[e["record_id"]].update(gold)
+        elif e["record_id"] in records:
+            table, rec = records[e["record_id"]]
+            fields = rec.get("fields") or {}
+            out.append(
+                {
+                    "record_id": rec["id"],
+                    "table": table,
+                    "url": record_url(fields),
+                    "state": fields.get("State") or "",
+                    "title": fields.get("Name") or "",
+                    "relevance_confidence": fields.get("Relevance Confidence"),
+                    **gold,
+                }
+            )
+    return out
+
+
 # --- JSONL helpers -------------------------------------------------------------
 
 
@@ -428,8 +521,49 @@ def _clip(text: str, limit: int) -> tuple[str, bool]:
     return text[:limit] + "\n[... truncated for context window ...]", True
 
 
-def sponsor_note(staged: dict[str, Any]) -> str:
-    return str((staged.get("bill_data") or {}).get("Indigenous Sponsorship") or "").strip()
+_STAFF_PATTERNS: list[tuple[re.Pattern, str]] | None = None
+
+
+def _staff_patterns() -> list[tuple[re.Pattern, str]]:
+    """UIC's Indigenous database as name patterns (first name, optional middle initials, last)."""
+    global _STAFF_PATTERNS
+    if _STAFF_PATTERNS is None:
+        records: list[dict] = []
+        try:
+            from indigenous_database import IndigenousDatabase
+
+            db = IndigenousDatabase()
+            if db.load_from_disk():
+                records = db.database
+        except Exception:  # noqa: BLE001 - no database means no note, never a failed record
+            records = []
+        out = []
+        for rec in records:
+            parts = str(rec.get("name") or "").split()
+            if len(parts) < 2:
+                continue
+            last = re.sub(r"^(?:[A-Z]\.\s+)+", "", " ".join(parts[1:]))
+            pat = re.compile(rf"\b{re.escape(parts[0])}\s+(?:[A-Z]\.?\s+)*{re.escape(last)}\b")
+            eth = str(rec.get("ethnicity") or "").strip()
+            label = f"{rec['name']} ({eth})" if eth and eth.upper() != "N/A" else str(rec["name"])
+            out.append((pat, label))
+        _STAFF_PATTERNS = out
+    return _STAFF_PATTERNS
+
+
+def named_indigenous_people(text: str) -> str:
+    hits = [label for pat, label in _staff_patterns() if pat.search(text or "")]
+    return "; ".join(dict.fromkeys(hits))
+
+
+def sponsor_note(staged: dict[str, Any], primary: str = "") -> str:
+    """Indigenous sponsors for bills; for other documents (press releases), the people the
+    text names who are in UIC's Indigenous database, so identity is never guessed."""
+    note = str((staged.get("bill_data") or {}).get("Indigenous Sponsorship") or "").strip()
+    if note or not primary or "legiscan.com" in str(staged.get("url") or ""):
+        return note
+    staff = named_indigenous_people(primary)
+    return f"named in the document and listed in UIC's Indigenous database: {staff}" if staff else ""
 
 
 def build_rederive_user(

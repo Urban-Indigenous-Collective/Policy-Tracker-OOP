@@ -77,6 +77,8 @@ DOC_URL_RE = re.compile(
     re.IGNORECASE,
 )
 MAX_DOCUMENT_TEXT_CHARS = 8000
+# Discovery's relevance check only needs the start of a page; analysis needs all of it.
+ANALYSIS_DOCUMENT_TEXT_CHARS = 200_000
 MAX_DOCUMENT_PDF_PAGES = 2
 
 TABLE_EO_NUMBER_RE = re.compile(r"^\d{4}-\d{2}$")
@@ -443,7 +445,7 @@ def _is_url_context(context: str) -> bool:
     return lowered.startswith("http://") or lowered.startswith("https://")
 
 
-def _pdf_text(content: bytes, max_pages: int = MAX_DOCUMENT_PDF_PAGES) -> str:
+def _pdf_text(content: bytes, max_pages: int = MAX_DOCUMENT_PDF_PAGES, max_chars: int = MAX_DOCUMENT_TEXT_CHARS) -> str:
     from document_processor import clean_extracted_legislative_text
 
     try:
@@ -453,13 +455,13 @@ def _pdf_text(content: bytes, max_pages: int = MAX_DOCUMENT_PDF_PAGES) -> str:
             text = page.extract_text()
             if text:
                 parts.append(text)
-        return clean_extracted_legislative_text("\n".join(parts))[:MAX_DOCUMENT_TEXT_CHARS]
+        return clean_extracted_legislative_text("\n".join(parts))[:max_chars]
     except Exception as exc:
         logger.debug("PDF text extraction failed: %s", exc)
         return ""
 
 
-def _html_text(content: bytes) -> str:
+def _html_text(content: bytes, max_chars: int = MAX_DOCUMENT_TEXT_CHARS) -> str:
     from document_processor import clean_extracted_legislative_text
 
     html = content.decode("utf-8", errors="replace")
@@ -468,17 +470,19 @@ def _html_text(content: bytes) -> str:
         tag.decompose()
     return clean_extracted_legislative_text(
         soup.get_text("\n", strip=True)
-    )[:MAX_DOCUMENT_TEXT_CHARS]
+    )[:max_chars]
 
 
-def extract_document_text(content: bytes, url: str, content_type: str = "") -> str:
+def extract_document_text(
+    content: bytes, url: str, content_type: str = "", max_chars: int = MAX_DOCUMENT_TEXT_CHARS
+) -> str:
     if not content:
         return ""
     lowered_url = (url or "").lower()
     ct = (content_type or "").lower()
     if content[:5] == b"%PDF-" or "pdf" in ct or lowered_url.endswith(".pdf") or ".pdf?" in lowered_url:
-        return _pdf_text(content)
-    return _html_text(content)
+        return _pdf_text(content, max_chars=max_chars)
+    return _html_text(content, max_chars=max_chars)
 
 
 def _strip_html_text(value: str) -> str:

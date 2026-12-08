@@ -24,8 +24,14 @@ QWEN_UNIT=qwen36-llama-server.service
 GEMMA_UNIT=gemma4-llama-server.service
 # Settled UIC examples for the per-question pass (kept on the server, not in the public repo)
 # and which versions vote on each answer (release_vote.py).
-PERQ_EXAMPLES="${PERQ_EXAMPLES:-$BASE/perq_examples.json}"
+# Dev-half examples only, so the blind-review test half stays unseen (build_blind_gold.py).
+PERQ_EXAMPLES="${PERQ_EXAMPLES:-$BASE/perq_examples_dev.json}"
 RELEASE_VOTERS="${RELEASE_VOTERS:-draft,perq,gemma}"
+# UIC's blind-review documents as gold (scripts/build_blind_gold.py; server-only file). Only
+# mounted when it exists: docker would otherwise create an empty directory in its place.
+BLIND_GOLD="${BLIND_GOLD:-$BASE/blind_gold.json}"
+BLIND_ARGS=()
+[ -f "$BLIND_GOLD" ] && BLIND_ARGS=(-e BLIND_GOLD_PATH=/app/registry/blind_gold.json -v "$BLIND_GOLD":/app/registry/blind_gold.json:ro)
 GEMMA_PORT="${GEMMA_PORT:-8081}"
 GEMMA_MODEL="${GEMMA_MODEL:-gemma4-eval}"
 GEMMA_PRIMARY_LIMIT="${GEMMA_PRIMARY_LIMIT:-400000}"
@@ -78,6 +84,7 @@ stage() {
     -e PERQ_EXAMPLES_PATH=/app/registry/perq_examples.json \
     -v "$PERQ_EXAMPLES":/app/registry/perq_examples.json:ro \
     -e RELEASE_VOTERS="$RELEASE_VOTERS" \
+    "${BLIND_ARGS[@]}" \
     "$IMAGE" python scripts/overnight_eval.py "$@" --run-date "$RUN_DATE" --out /app/data/eval
 }
 

@@ -305,6 +305,9 @@ class BillProcessor:
         try:
             print(f"Getting document text from URL: {url}")
             store = get_document_text_store()
+            # The eval sets this to re-fetch pages whose cached copy predates a fetch fix.
+            if os.getenv("DOC_TEXT_CACHE_BYPASS", "").lower() in ("1", "true", "yes"):
+                refresh = True
             if store and not refresh:
                 # get_usable busts short/nbsp bot-wall shells so retries re-fetch.
                 cached = store.get_usable(url)

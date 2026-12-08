@@ -3,6 +3,7 @@ from urllib.parse import urlparse
 
 from discovery.browser_fetcher import looks_like_bot_wall
 from discovery.fetchers import (
+    ANALYSIS_DOCUMENT_TEXT_CHARS,
     BROWSER_UA,
     HttpFetcher,
     extract_document_text,
@@ -65,7 +66,9 @@ class GovProcessor:
                     error_msg = "Failed to retrieve browser-gated .gov URL: bot wall HTML"
                     print(error_msg)
                     return None, error_msg
-                decoded_text = extract_document_text(body, url, content_type or "text/html")
+                decoded_text = extract_document_text(
+                    body, url, content_type or "text/html", max_chars=ANALYSIS_DOCUMENT_TEXT_CHARS
+                )
                 if "justice.gov" in url.lower() and decoded_text:
                     decoded_text = decoded_text.split("Related Content")[0]
                 if not (decoded_text or "").strip():

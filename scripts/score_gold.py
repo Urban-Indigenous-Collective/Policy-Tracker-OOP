@@ -92,6 +92,7 @@ def score_gold(items, staged, qwen, gemma, *, sha: str = "", perq=None, voters=N
             continue
         split, human = item["split"], item["human"]
         gold_law = ep.law_or_eo_set([item.get("gold_law_or_eo") or ""])
+        has_lineage = item.get("lineage_labels", True)
         for model in MODELS:
             v = views[model]
             if v is None:
@@ -104,11 +105,14 @@ def score_gold(items, staged, qwen, gemma, *, sha: str = "", perq=None, voters=N
                 cell["n"] += 1
                 cell["agree"] += int(v[k] == human[k])
                 cell["weighted_error"] += ep.answer_error_weight(v[k], human[k])
-            f1 = ep.category_f1(v["categories"], human.get("categories") or [])
-            if f1 is not None:
-                m["categories_f1"].append(f1)
+            if human.get("categories") is not None:  # blind-review gold has no category answers
+                f1 = ep.category_f1(v["categories"], human["categories"])
+                if f1 is not None:
+                    m["categories_f1"].append(f1)
             m["doc_type"]["n"] += 1
             m["doc_type"]["agree"] += int(v["document_type"] == item["doc_type"])
+            if not has_lineage:
+                continue
             m["law_or_eo_exact"]["n"] += 1
             m["law_or_eo_exact"]["agree"] += int(frozenset(v["law_or_eo"]) == gold_law)
             rec = ep.lineage_recall(item.get("gold_other_lineage") or [], v["other_lineage"])
@@ -117,7 +121,7 @@ def score_gold(items, staged, qwen, gemma, *, sha: str = "", perq=None, voters=N
 
         # Resolve each Qwen/Gemma disagreement against the human answer.
         if views["qwen"] and views["gemma"]:
-            human_full = {**human, "document_type": item["doc_type"], "law_or_eo": gold_law}
+            human_full = {**human, "document_type": item["doc_type"], "law_or_eo": gold_law if has_lineage else None}
             for f in ep.AGREEMENT_FIELDS:
                 qa, ga, h = views["qwen"][f], views["gemma"][f], human_full.get(f)
                 if h is None or ep._freeze(qa) == ep._freeze(ga):

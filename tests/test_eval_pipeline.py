@@ -344,3 +344,17 @@ def test_answer_corrections_overlay_only_the_named_gold_answers(tmp_path):
     assert out[1]["human"] == {"gender_inclusive": "No"} and out[2]["human"] == {"gender_inclusive": "No"}
     assert ep.apply_answer_corrections(items, tmp_path / "missing.json") is items
 
+
+
+def test_press_release_staff_note_uses_uic_database(monkeypatch):
+    import re
+    import eval_pipeline as ep
+
+    monkeypatch.setattr(ep, "_STAFF_PATTERNS", [
+        (re.compile(r"\bBree\s+(?:[A-Z]\.?\s+)*Black Horse\b"), "Bree Black Horse (Seminole Nation of Oklahoma)"),
+    ])
+    pr = {"url": "https://www.justice.gov/usao-edwa/pr/x", "bill_data": {}}
+    assert "Seminole" in ep.sponsor_note(pr, "AUSA Bree R. Black Horse was sworn in")
+    assert ep.sponsor_note(pr, "No one listed here") == ""
+    bill = {"url": "https://legiscan.com/OK/bill/HB1/2025", "bill_data": {}}
+    assert ep.sponsor_note(bill, "Bree Black Horse") == ""

@@ -99,5 +99,11 @@ def test_narrow_rulings_stay_narrow():
 
     assert "Indian affairs commission or council is still Yes" in CENTERING_RUBRIC
     assert "responds to such a body's recommendations, is Somewhat" in SURVIVOR_RUBRIC
-    assert "training for law enforcement" in PREVENTION_RUBRIC
     assert "That exception covers only the tool itself" in PREVENTION_RUBRIC
+    # 2026-12-07 rulings: law enforcement training counts only with a shown preventive aim,
+    # and direct work with families is Somewhat, not Yes.
+    assert "Training for law enforcement" in PREVENTION_RUBRIC
+    assert "counts only when the text shows that preventive aim" in PREVENTION_RUBRIC
+    assert "is response, not prevention" in PREVENTION_RUBRIC
+    assert "working directly with families or survivors" in SURVIVOR_RUBRIC
+    assert "do not shape the work" in SURVIVOR_RUBRIC

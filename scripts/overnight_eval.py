@@ -16,6 +16,7 @@ import logging
 import os
 import sys
 import time
+from collections import Counter
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -73,6 +74,7 @@ def cmd_snapshot(args) -> int:
         pending, live, gold, ep.load_family_types(ROOT / "docs" / "pending_family_map.csv")
     )
     items = ep.apply_answer_corrections(items, ROOT / "docs" / "gold_answer_corrections.json")
+    items = _with_blind_gold(items, {"pending": pending, "live": live})
     (run_dir(args) / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
     logger.info("snapshot: %d pending, %d live -> %s", len(pending), len(live), counts)
     print(json.dumps(counts))
@@ -84,7 +86,9 @@ def cmd_prepare_gold(args) -> int:
     import shutil
 
     src = Path(args.out) / f"run-{args.from_run}"
-    items = [i for i in json.loads((src / "items.json").read_text()) if i["role"] == "gold"]
+    snapshot = _read_json(src / "snapshot.json")
+    items = _with_blind_gold(json.loads((src / "items.json").read_text()), snapshot)
+    items = [i for i in items if i["role"] == "gold"]
     items = ep.apply_answer_corrections(items, ROOT / "docs" / "gold_answer_corrections.json")
     (run_dir(args) / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
     shutil.copy(src / "snapshot.json", run_dir(args) / "snapshot.json")
@@ -101,6 +105,34 @@ def _still_pending_review() -> set[str]:
         for r in client.pending_table.all()
         if (r.get("fields") or {}).get("Review Status") == "Pending Review"
     }
+
+
+def _with_blind_gold(items: list[dict], snapshot: dict) -> list[dict]:
+    """Merge UIC's blind-review documents into gold when BLIND_GOLD_PATH points at the
+    server-side file built by scripts/build_blind_gold.py (it is not in the public repo)."""
+    path = os.getenv("BLIND_GOLD_PATH", "")
+    if not path:
+        return items
+    blind = _read_json(Path(path))
+    if not blind:
+        logger.warning("BLIND_GOLD_PATH %s is missing or empty; blind-review documents stay out of gold", path)
+        return items
+    return ep.merge_blind_gold(items, blind, snapshot)
+
+
+def cmd_merge_gold(args) -> int:
+    """Re-label an existing run's documents with the blind-review gold, then re-run report.
+    The run's earlier list is kept as items.pre-merge.json."""
+    rd = run_dir(args)
+    before = rd / "items.pre-merge.json"
+    if not before.exists():
+        before.write_text((rd / "items.json").read_text())
+    items = _with_blind_gold(json.loads(before.read_text()), _read_json(rd / "snapshot.json"))
+    (rd / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
+    roles = Counter(i["role"] for i in items)
+    logger.info("merge-gold: %s", dict(roles))
+    print(json.dumps(dict(roles)))
+    return 0
 
 
 def cmd_prepare_review(args) -> int:
@@ -279,7 +311,7 @@ def cmd_score(args) -> int:
         started = time.monotonic()
         try:
             user, cut1 = ep.build_rederive_user(
-                primary, related, primary_limit=args.primary_limit, sponsors=ep.sponsor_note(s)
+                primary, related, primary_limit=args.primary_limit, sponsors=ep.sponsor_note(s, primary)
             )
             raw = _complete(provider, ep.REDERIVE_SYSTEM, user, ep.REDERIVE_SCHEMA)
             row["rederive_raw"] = raw
@@ -356,10 +388,22 @@ def cmd_perq(args) -> int:
     from llm.openai_compat import OpenAICompatProvider
 
     rd = run_dir(args)
-    out = rd / "perq.jsonl"
+    # Targeted re-run: PERQ_QUESTIONS names the questions to ask again; every other answer
+    # is carried over from PERQ_BASE (an earlier perq-style file). PERQ_OUT names the output.
+    only = [q for q in os.getenv("PERQ_QUESTIONS", "").split(",") if q.strip()]
+    unknown = [q for q in only if q not in ep.EVAL_FIELDS]
+    if unknown:
+        raise SystemExit(f"PERQ_QUESTIONS has unknown questions: {unknown}")
+    base_path = os.getenv("PERQ_BASE", "")
+    base = ep.latest_by_record(ep.read_jsonl(Path(base_path))) if base_path else {}
+    if only and not base:
+        raise SystemExit("PERQ_QUESTIONS needs PERQ_BASE with the answers to carry over")
+    out = rd / os.getenv("PERQ_OUT", "perq.jsonl")
     done = {r["record_id"] for r in ep.read_jsonl(out) if r.get("status") == "ok"}
     staged = [r for r in ep.latest_by_record(ep.read_jsonl(rd / "staging.jsonl")).values() if r.get("status") == "ok"]
     staged.sort(key=lambda r: (r["role"] != "gold", r["record_id"]))
+    if only:
+        staged = [s for s in staged if (base.get(s["record_id"]) or {}).get("status") == "ok"]
     todo = [s for s in staged if s["record_id"] not in done]
     if args.limit:
         todo = todo[: args.limit]
@@ -369,14 +413,17 @@ def cmd_perq(args) -> int:
     for n, s in enumerate(todo, 1):
         rid = s["record_id"]
         row = {"record_id": rid, "role": s["role"], "model": args.model_name, "answers": {}}
+        if only:
+            row["answers"] = {q: a for q, a in (base[rid].get("answers") or {}).items() if q not in only}
+            row["rerun_questions"] = only
         started = time.monotonic()
         try:
             texts = json.loads((rd / "texts" / f"{rid}.json").read_text())
             primary, related = texts["primary"], texts["related"]
             source = f"{primary}\n{related}"
-            truncated = False
-            for q in ep.EVAL_FIELDS:
-                user, cut = rv.build_perq_user(q, rid, primary, related, ep.sponsor_note(s), examples)
+            truncated = bool(only and base[rid].get("truncated"))
+            for q in (only or ep.EVAL_FIELDS):
+                user, cut = rv.build_perq_user(q, rid, primary, related, ep.sponsor_note(s, primary), examples)
                 truncated = truncated or cut
                 row["answers"][q] = rv.parse_perq(_complete(provider, rv.PERQ_SYSTEM, user, rv.PERQ_SCHEMA), source)
             row["truncated"] = truncated
@@ -489,7 +536,7 @@ def _human_edits(rd: Path, items: dict) -> dict[str, bool | None]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "perq", "report"])
+    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "merge-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "perq", "report"])
     parser.add_argument("--from-run", default="")
     parser.add_argument("--out", default=str(ROOT / "data" / "eval"))
     parser.add_argument("--run-date", default=date.today().isoformat())
@@ -507,7 +554,7 @@ def main() -> int:
     load_dotenv(ROOT / ".env")
     block_airtable_writes()
     sys.path.insert(0, str(ROOT / "scripts"))
-    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "perq": cmd_perq, "report": cmd_report}[
+    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "merge-gold": cmd_merge_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "perq": cmd_perq, "report": cmd_report}[
         args.stage
     ](args)
 
