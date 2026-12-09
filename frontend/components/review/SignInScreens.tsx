@@ -10,16 +10,28 @@ import { reviewApi, ReviewApiError, type TokenInfo } from "@/lib/review/api";
 
 /** Full-screen water with the card centered on it. Sign-in has its own, full version of the wave. */
 export function SignInFrame({ children }: { children: React.ReactNode }) {
+  // iOS 26 Safari fills the strip under the home indicator, the fade behind its floating bar
+  // and the status-bar strip with the body's background colour (not page content). Use the deep
+  // water's colour while sign-in is open, so the water fades into it instead of into black.
+  useEffect(() => {
+    const body = document.body;
+    const before = body.style.backgroundColor;
+    body.style.backgroundColor = "var(--color-review-signin-edge)";
+    return () => {
+      body.style.backgroundColor = before;
+    };
+  }, []);
   return (
-    <div className="uic-review-root uic-review-signin relative flex min-h-dvh flex-1 flex-col overflow-clip bg-review-sky text-foreground">
-      {/* Design layers: a still gradient of the water, the moving water, then a 24% black veil.
-          Pinned to the large viewport (lvh), so on iOS Safari the water runs under the floating
-          address bar instead of stopping at its edge. */}
-      <div className="uic-review-signin-sky pointer-events-none fixed inset-x-0 top-0 h-lvh" aria-hidden="true" />
-      <div className="pointer-events-none fixed inset-x-0 top-0 h-lvh" aria-hidden="true">
+    // iOS 26 Safari only draws normal page content behind its floating address bar (fixed
+    // elements stop at its edge). So the page runs the large viewport (lvh) with the water as
+    // ordinary content, and the card is centred in the visible part (dvh) above the bar.
+    <div className="uic-review-root uic-review-signin relative flex min-h-lvh flex-1 flex-col overflow-clip bg-review-sky text-foreground">
+      {/* Design layers: a still gradient of the water, the moving water, then a 24% black veil. */}
+      <div className="uic-review-signin-sky pointer-events-none absolute inset-0" aria-hidden="true" />
+      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
         <ReviewWater level={reviewWater.level.signIn} strength="full" on variant="signIn" />
       </div>
-      <div className="pointer-events-none fixed inset-x-0 top-0 h-lvh bg-[rgb(0_0_0/0.24)]" aria-hidden="true" />
+      <div className="pointer-events-none absolute inset-0 bg-[rgb(0_0_0/0.24)]" aria-hidden="true" />
       <div className="relative z-[2] flex min-h-dvh flex-col">
         <div className="h-[3px] bg-accent" aria-hidden="true" />
         <header className="flex items-center px-5 py-3 lg:justify-between lg:px-20 lg:py-[26px]">
@@ -58,7 +70,7 @@ function GoogleMark() {
 function GoogleButton({ label, next, short = false }: { label: string; next: string; short?: boolean }) {
   return (
     // The design's outlined buttons are links: 52px inside a 1px border, 54px in all.
-    <a href={reviewApi.googleStartUrl(next)} className={`uic-review-btn uic-review-btn-outline mt-7 !gap-3.5 !py-0 ${short ? "!h-[52px]" : "!h-[54px]"}`}>
+    <a href={reviewApi.googleStartUrl(next)} className={`uic-review-btn uic-review-btn-outline mt-7 !gap-3.5 !px-0 !py-0 ${short ? "!h-[52px]" : "!h-[54px]"}`}>
       <GoogleMark />
       {label}
     </a>

@@ -408,6 +408,9 @@
   --leading-review-bill-number: 4rem;
   /* Sign-in screens: the water's dark sky */
   --color-review-sky: #050b10;
+  /* Sign-in on iOS: Safari paints its own strips (status bar, under the home indicator, behind
+     the floating bar) with the body colour; this is the veiled deep water at the screen's bottom */
+  --color-review-signin-edge: #08213a;
 }
 
 @layer components {
