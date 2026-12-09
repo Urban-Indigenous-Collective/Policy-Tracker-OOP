@@ -1,0 +1,8 @@
+[Unit]
+Description=Vote on each night's new Pending policies and flag them for the review portal
+After=docker.service
+
+[Service]
+Type=oneshot
+TimeoutStartSec=4h
+ExecStart=/bin/bash /opt/policy-tracker/deploy/nightly_vote.sh

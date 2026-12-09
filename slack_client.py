@@ -126,45 +126,33 @@ class SlackNotifier:
         confidence: float,
         source_url: str,
         pending_url: str = "",
+        portal_url: str = "",
+        vote_note: str = "",
     ) -> list[dict]:
         state_full = self._state_full(state)
         headline = random.choice(TEMPLATES).format(state=state, state_full=state_full)
+        context = [
+            {"type": "mrkdwn", "text": f"*State:* {state_full}"},
+            {"type": "mrkdwn", "text": f"*Categories:* {categories or 'N/A'}"},
+            {"type": "mrkdwn", "text": f"*Confidence:* {confidence:.0%}"},
+        ]
+        if vote_note:
+            context.append({"type": "mrkdwn", "text": vote_note})
+        buttons: list[dict[str, Any]] = []
+        # Main button: the record's review wave in the portal; Airtable second (UIC, 2026-12-09).
+        if portal_url:
+            buttons.append({"type": "button", "style": "primary", "text": {"type": "plain_text", "text": "Review in portal"}, "url": portal_url})
+        if pending_url:
+            buttons.append({"type": "button", "text": {"type": "plain_text", "text": "Open in Airtable"}, "url": pending_url})
+        if source_url:
+            buttons.append({"type": "button", "text": {"type": "plain_text", "text": "View Source"}, "url": source_url})
         blocks = [
             {"type": "header", "text": {"type": "plain_text", "text": headline, "emoji": True}},
-            {
-                "type": "section",
-                "text": {
-                    "type": "mrkdwn",
-                    "text": f"*{title}*\n{summary[:300]}",
-                },
-            },
-            {
-                "type": "context",
-                "elements": [
-                    {"type": "mrkdwn", "text": f"*State:* {state_full}"},
-                    {"type": "mrkdwn", "text": f"*Categories:* {categories or 'N/A'}"},
-                    {"type": "mrkdwn", "text": f"*Confidence:* {confidence:.0%}"},
-                ],
-            },
-            {
-                "type": "actions",
-                "elements": [
-                    {
-                        "type": "button",
-                        "text": {"type": "plain_text", "text": "View Source"},
-                        "url": source_url,
-                    }
-                ],
-            },
+            {"type": "section", "text": {"type": "mrkdwn", "text": f"*{title}*\n{summary[:300]}"}},
+            {"type": "context", "elements": context},
         ]
-        if pending_url:
-            blocks[-1]["elements"].append(
-                {
-                    "type": "button",
-                    "text": {"type": "plain_text", "text": "Review in Airtable"},
-                    "url": pending_url,
-                }
-            )
+        if buttons:
+            blocks.append({"type": "actions", "elements": buttons})
         return blocks
 
     def notify_discovery(
@@ -176,9 +164,12 @@ class SlackNotifier:
         confidence: float,
         source_url: str,
         pending_url: str = "",
+        portal_url: str = "",
+        vote_note: str = "",
+        **_ignored: Any,
     ) -> bool:
         blocks = self._build_discovery_blocks(
-            state, title, summary, categories, confidence, source_url, pending_url
+            state, title, summary, categories, confidence, source_url, pending_url, portal_url, vote_note
         )
         return self._post({"blocks": blocks, "text": f"New MMIP policy from {state}: {title}"})
 
@@ -197,18 +188,26 @@ class SlackNotifier:
         states = sorted({self._state_full(i.get("state", "")) for i in items})
         summary_text = f"*{len(items)} new MMIP policies* ready for review from: {', '.join(states)}"
         lines = []
-        for item in items[:10]:
+        for item in items[:25]:
+            links = [f"<{item[k]}|{label}>" for k, label in (("portal_url", "Review in portal"), ("pending_url", "Airtable")) if item.get(k)]
+            note = f" — {item['vote_note']}" if item.get("vote_note") else ""
             lines.append(
                 f"• *{self._state_full(item.get('state', ''))}*: {item.get('title', 'Untitled')}"
+                + (f"  ({' · '.join(links)})" if links else "")
+                + note
             )
-        if len(items) > 10:
-            lines.append(f"_…and {len(items) - 10} more_")
+        if len(items) > 25:
+            lines.append(f"_…and {len(items) - 25} more_")
 
-        blocks = [
+        blocks: list[dict[str, Any]] = [
             {"type": "header", "text": {"type": "plain_text", "text": "New MMIP policy batch", "emoji": True}},
             {"type": "section", "text": {"type": "mrkdwn", "text": summary_text}},
-            {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}},
         ]
+        blocks += [{"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(chunk)}} for chunk in self._chunk_lines(lines)]
+        from discovery.vote_links import portal_base
+
+        if portal_base():
+            blocks.append({"type": "actions", "elements": [{"type": "button", "style": "primary", "text": {"type": "plain_text", "text": "Open the review portal"}, "url": portal_base()}]})
         return self._post({"blocks": blocks, "text": f"{len(items)} new MMIP policies ready for review"})
 
     def notify_legiscan_quota_digest(self, report: dict[str, Any]) -> bool:

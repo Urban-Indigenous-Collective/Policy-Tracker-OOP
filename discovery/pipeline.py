@@ -401,6 +401,13 @@ class DiscoveryPipeline:
                 relevance_rationale=relevance_result.rationale if relevance_result else "",
                 discovered_on=utc_now_iso()[:10],
             )
+            record_id = str((record or {}).get("id") or "") if isinstance(record, dict) else ""
+            pending_url = ""
+            if record_id and hasattr(self.airtable, "pending_record_url"):
+                try:
+                    pending_url = self.airtable.pending_record_url(record_id) or ""
+                except Exception:  # noqa: BLE001 - the Slack link is optional
+                    pending_url = ""
             self.duplicate_index.register(
                 url,
                 state=bill_data.get("State", candidate.state),
@@ -436,7 +443,8 @@ class DiscoveryPipeline:
                     "source_url": bill_data.get("Bill Overview (Link)")
                     or bill_data.get("Bill Overview")
                     or url,
-                    "pending_url": "",
+                    "record_id": record_id,
+                    "pending_url": pending_url,
                 }
             )
             logger.info("Created pending record for %s (id=%s)", url, record.get("id"))

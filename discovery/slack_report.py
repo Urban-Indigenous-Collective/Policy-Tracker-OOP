@@ -237,7 +237,15 @@ def send_deferred_report(slack: SlackNotifier | None = None) -> bool:
     if identity_items:
         ok = notifier.notify_identity_mismatches(identity_items) and ok
     if slack_items:
+        from discovery.vote_links import attach_votes, load_vote_results
+
+        slack_items = attach_votes(slack_items, load_vote_results())
         ok = notifier.notify_discovery_batch(slack_items) and ok
+    from discovery.vote_links import load_vote_results as _votes, wave_summary
+
+    summary = wave_summary(_votes())
+    if summary:
+        ok = notifier.notify_info(summary) and ok
     if not quota_limited and (has_status_refresh or discovery_slack_always()):
         ok = notifier.notify_status_refresh_complete(
             checked=int(status_refresh.get("checked", 0)),

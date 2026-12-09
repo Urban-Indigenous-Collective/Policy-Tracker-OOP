@@ -311,6 +311,18 @@ class AirtableClient:
             kwargs["json"] = json_body
         return self.api.request(method.upper(), url, **kwargs)
 
+    def pending_record_url(self, record_id: str) -> str:
+        """Link that opens a Pending row in Airtable ('' when it can't be built)."""
+        base_id = os.getenv("AIRTABLE_BASE_ID", "")
+        if not (base_id and record_id):
+            return ""
+        try:
+            table_id = self.pending_table.id  # one schema read, then cached by pyairtable
+        except Exception:  # noqa: BLE001 - a missing link must never stop the nightly run
+            logger.warning("Couldn't read the Pending table id for record links", exc_info=True)
+            return ""
+        return f"https://airtable.com/{base_id}/{table_id}/{record_id}"
+
     def get_base_schema(self) -> dict:
         base_id = os.getenv("AIRTABLE_BASE_ID", "")
         return self.rest("GET", f"meta/bases/{base_id}/tables")

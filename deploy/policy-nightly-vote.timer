@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly vote on new Pending policies, after the 2 AM discovery run and before the 7:30 AM digest
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=false
+
+[Install]
+WantedBy=timers.target

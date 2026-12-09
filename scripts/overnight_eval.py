@@ -3,6 +3,7 @@
 
 Stages, each resumable and run by deploy/overnight_eval.sh:
   snapshot    read Pending + Live once into <run>/snapshot.json
+  prepare-wave nightly: top the review portal up to 20 open documents (new arrivals first)
   reanalyze   Qwen draft for every in-scope record -> <run>/staging.jsonl (+ texts/)
   score       independent re-derivation + claim check -> <run>/score-<tag>.jsonl
   report      gold scoring, thresholds, gates -> release-<date>.md/.csv/.json + Slack
@@ -53,6 +54,180 @@ def git_sha() -> str:
 
 
 # --- snapshot -----------------------------------------------------------------
+
+
+WAVE_SIZE = 20  # documents open in the review portal at once (UIC, 2026-12-09)
+FULL_REVIEW_SHARE = 0.2  # of the backlog added each night: all six answers up for review
+MAX_FAILURES = 3  # nights a document can fail before it's parked for a person
+
+
+def _work_item(rec: dict) -> dict:
+    f = rec.get("fields") or {}
+    return {
+        "record_id": rec["id"],
+        "table": "Pending",
+        "role": "backlog",
+        "gold_no": "",
+        "split": "",
+        "doc_type": ep.guess_doc_type(f),
+        "url": ep.record_url(f),
+        "state": f.get("State") or "",
+        "title": f.get("Name") or "",
+        "human": {},
+        "relevance_confidence": f.get("Relevance Confidence"),
+        "discovered_on": str(f.get("Discovered On") or "")[:10],
+    }
+
+
+def waiting_rows(pending: list[dict]) -> list[dict]:
+    """Every Pending Review row no reviewer has been shown yet ("Flags open" never written),
+    oldest first. Nothing is left out for its age (UIC, 2026-12-09)."""
+    out = []
+    for rec in pending:
+        f = rec.get("fields") or {}
+        if f.get("Review Status") != "Pending Review" or f.get("Flags open") is not None:
+            continue
+        if rec["id"] in ep.RUSHIKA_RECORD_IDS or rec["id"] in ep.NO_URL_RECORD_IDS or not ep.record_url(f):
+            continue
+        out.append(rec)
+    out.sort(key=lambda r: (str((r.get("fields") or {}).get("Discovered On") or "")[:10], r["id"]))
+    return out
+
+
+def open_in_portal(pending: list[dict], settled_items: set[str]) -> list[str]:
+    """Pending Review rows with flagged answers a reviewer hasn't settled in the portal yet."""
+    from needs_check import flagged_fields
+
+    out = []
+    for rec in pending:
+        f = rec.get("fields") or {}
+        if f.get("Review Status") != "Pending Review" or not f.get("Flags open"):
+            continue
+        fields = flagged_fields(str(f.get("Needs check") or ""))
+        if any(f"{rec['id']}:{k}" not in settled_items for k in fields):
+            out.append(rec["id"])
+    return out
+
+
+def settled_portal_items(db_path: str) -> set[str]:
+    """Item ids ("<record id>:<field key>") a reviewer has answered in the portal (read-only)."""
+    import sqlite3
+
+    if not db_path or not Path(db_path).exists():
+        return set()
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        return {r[0] for r in conn.execute("SELECT item_id FROM answers WHERE status IN ('recorded', 'pending')")}
+    finally:
+        conn.close()
+
+
+def plan_wave(
+    pending: list[dict],
+    *,
+    settled_items: set[str],
+    reusable: dict[str, str],
+    state: dict,
+    now: datetime,
+    size: int = WAVE_SIZE,
+    new_days: int = 3,
+) -> dict:
+    """Tonight's additions to the review portal's rolling wave of ``size`` documents.
+
+    New arrivals (discovered in the last ``new_days`` days) always go in, so the morning Slack
+    post can link them. The rest of the room goes to the oldest waiting documents: first ones
+    an earlier vote already scored (``reusable``: record id -> that run's release report, no
+    model time), then ones that need a fresh vote. A document that failed ``MAX_FAILURES``
+    nights is parked and named in the digest rather than retried forever."""
+    agreed = set(state.get("agreed") or [])  # all versions agreed: waits for auto-release, takes no room
+    waiting = [r for r in waiting_rows(pending) if r["id"] not in agreed]
+    open_now = open_in_portal(pending, settled_items)
+    failures = state.get("failures") or {}
+    parked = [r["id"] for r in waiting if failures.get(r["id"], 0) >= MAX_FAILURES]
+    cutoff = (now.date()).toordinal() - new_days
+    def is_new(r: dict) -> bool:
+        found = str((r.get("fields") or {}).get("Discovered On") or "")[:10]
+        try:
+            return date.fromisoformat(found).toordinal() >= cutoff
+        except ValueError:
+            return False
+    live = [r for r in waiting if r["id"] not in parked]
+    new = [r for r in live if is_new(r)]
+    room = max(0, size - len(open_now) - len(new))
+    skipped_reuse = set(state.get("reuse_skipped") or [])
+    reuse, fresh = [], []
+    for r in live:
+        if room <= 0 or is_new(r):
+            continue
+        if r["id"] in reusable and r["id"] not in skipped_reuse:
+            reuse.append(r["id"])
+        else:
+            fresh.append(r["id"])
+        room -= 1
+    by_report: dict[str, list[str]] = {}
+    for rid in reuse:
+        by_report.setdefault(reusable[rid], []).append(rid)
+    return {
+        "open_before": len(open_now),
+        "waiting": len(waiting),
+        "agreed_waiting": len(agreed),
+        "new": [r["id"] for r in new],
+        "fresh": fresh,
+        "reuse": by_report,
+        "parked": parked,
+        "vote": [_work_item(r) for r in new] + [_work_item(r) for r in live if r["id"] in set(fresh)],
+    }
+
+
+def reusable_votes(report_paths: list[str]) -> dict[str, str]:
+    """record id -> the release report (a finished vote) that already scored it, newest report
+    wins. Used to place backlog documents in the wave without running the models again."""
+    out: dict[str, str] = {}
+    for path in report_paths:
+        try:
+            records = json.loads(Path(path).read_text()).get("records") or []
+        except (OSError, json.JSONDecodeError):
+            logger.warning("prepare-wave: can't read %s", path)
+            continue
+        for r in records:
+            if r.get("bill_data"):
+                out[r["record_id"]] = path
+    return out
+
+
+def cmd_prepare_wave(args) -> int:
+    from airtable_client import AirtableClient
+
+    client = AirtableClient()
+    pending = client.pending_table.all()
+    live = client.live_table.all()
+    rd = run_dir(args)
+    (rd / "snapshot.json").write_text(
+        json.dumps({"taken_at": datetime.now(timezone.utc).isoformat(), "pending": pending, "live": live}, ensure_ascii=False, default=str)
+    )
+    state_path = Path(os.getenv("NIGHTLY_VOTE_STATE", str(Path(args.out) / "state.json")))
+    state = _read_json(state_path) or {}
+    reports = [p for p in os.getenv("NIGHTLY_VOTE_REUSE", "").split(",") if p.strip()]
+    plan = plan_wave(
+        pending,
+        settled_items=settled_portal_items(os.getenv("NIGHTLY_REVIEW_DB", "")),
+        reusable=reusable_votes(reports),
+        state=state,
+        now=datetime.now(timezone.utc),
+        size=int(os.getenv("NIGHTLY_WAVE_SIZE", str(WAVE_SIZE))),
+        new_days=int(os.getenv("NIGHTLY_VOTE_DAYS", "3")),
+    )
+    family = ep.load_family_types(ROOT / "docs" / "pending_family_map.csv")
+    for item in plan["vote"]:
+        item["doc_type"] = family.get(item["record_id"]) or item["doc_type"]
+    (rd / "items.json").write_text(json.dumps(plan.pop("vote"), ensure_ascii=False, default=str, indent=1))
+    (rd / "wave_plan.json").write_text(json.dumps(plan, indent=1))
+    logger.info(
+        "prepare-wave: %d open, %d waiting; adding %d new, %d reused, %d to vote fresh; %d parked",
+        plan["open_before"], plan["waiting"], len(plan["new"]), sum(len(v) for v in plan["reuse"].values()), len(plan["fresh"]), len(plan["parked"]),
+    )
+    print(json.dumps({k: (len(v) if isinstance(v, (list, dict)) else v) for k, v in plan.items()}))
+    return 0
 
 
 def cmd_snapshot(args) -> int:
@@ -625,6 +800,8 @@ def cmd_report(args) -> int:
                 "hold_reasons": "; ".join(reasons),
                 "flags_open": d["flags_open"],
                 "needs_check": d["needs_check"],
+                "full_review": d.get("full_review", ""),
+                "full_review_flags": d.get("full_review_flags", 0),
                 "dropped_bullets": len(d["dropped"]),
                 "summary": ((s or {}).get("compiled") or {}).get("chat_summary", ""),
                 "bill_data": d["bill_data"],
@@ -665,7 +842,7 @@ def _human_edits(rd: Path, items: dict) -> dict[str, bool | None]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "merge-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "perq", "report", "prepare-live", "texts", "explain"])
+    parser.add_argument("stage", choices=["snapshot", "prepare-wave", "prepare-gold", "merge-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "perq", "report", "prepare-live", "texts", "explain"])
     parser.add_argument("--from-run", default="")
     parser.add_argument("--out", default=str(ROOT / "data" / "eval"))
     parser.add_argument("--run-date", default=date.today().isoformat())
@@ -683,7 +860,7 @@ def main() -> int:
     load_dotenv(ROOT / ".env")
     block_airtable_writes()
     sys.path.insert(0, str(ROOT / "scripts"))
-    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "merge-gold": cmd_merge_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "perq": cmd_perq, "report": cmd_report, "prepare-live": cmd_prepare_live, "texts": cmd_texts, "explain": cmd_explain}[
+    return {"snapshot": cmd_snapshot, "prepare-wave": cmd_prepare_wave, "prepare-gold": cmd_prepare_gold, "merge-gold": cmd_merge_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "perq": cmd_perq, "report": cmd_report, "prepare-live": cmd_prepare_live, "texts": cmd_texts, "explain": cmd_explain}[
         args.stage
     ](args)
 

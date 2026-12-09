@@ -302,10 +302,23 @@ def vote_confidence(staged, qwen, gemma, perq, voters: tuple[str, ...], *, n_sum
     return ep.Confidence(score, round(agreement, 4), round(precision, 4), n_summary_flags, penalty, disagreeing)
 
 
-def needs_check_text(votes: dict[str, dict], evidence: dict[str, dict[str, str]], flags: list[dict], dropped: list[dict], look_flag: str) -> str:
+def needs_check_text(
+    votes: dict[str, dict],
+    evidence: dict[str, dict[str, str]],
+    flags: list[dict],
+    dropped: list[dict],
+    look_flag: str,
+    *,
+    all_answers: bool = False,
+) -> str:
+    """The "Needs check" text the review portal reads: the shaky answers (or, with
+    ``all_answers``, every answer: a full review), then sentences to confirm and removed
+    bullets. A full review is for new arrivals nothing was flagged on, so they still reach
+    the portal, and for the random full-review documents in a backlog batch, an honest
+    sample of the answers every version agreed on."""
     lines = []
     for field, v in votes.items():
-        if not v["shaky"]:
+        if not (v["shaky"] or all_answers):
             continue
         parts = [f"{VOTER_LABELS[k]} {a or 'no answer'}" for k, a in v["versions"].items()]
         lines.append(f"• {ep.EVAL_FIELDS[field]} proposed {v['answer'] or '?'} ({'; '.join(parts)})")
@@ -336,7 +349,7 @@ def decide(item, staged, qwen, gemma, perq, look, *, human_edited, voters: tuple
     ]
     if staged and staged.get("status") == "ok" and "perq" in voters and perq_view(perq) is None:
         reasons.append("no per-question pass")
-    out: dict[str, Any] = {"reasons": reasons, "flags_open": 0, "needs_check": "", "bill_data": (staged or {}).get("bill_data"), "votes": {}, "conf": None, "dropped": []}
+    out: dict[str, Any] = {"reasons": reasons, "flags_open": 0, "needs_check": "", "full_review": "", "full_review_flags": 0, "bill_data": (staged or {}).get("bill_data"), "votes": {}, "conf": None, "dropped": []}
     if not staged or staged.get("status") != "ok":
         out["decision"] = "hold"
         return out
@@ -365,6 +378,8 @@ def decide(item, staged, qwen, gemma, perq, look, *, human_edited, voters: tuple
         conf=conf,
         flags_open=flags_open,
         needs_check=needs_check_text(votes, evidence, claim_flags, dropped, look_flag) if (flags_open or dropped) else "",
+        full_review=needs_check_text(votes, evidence, claim_flags, dropped, look_flag, all_answers=True),
+        full_review_flags=len(votes) + len(claim_flags) + (1 if look_flag else 0),
     )
     if reasons:
         out["decision"] = "hold"
