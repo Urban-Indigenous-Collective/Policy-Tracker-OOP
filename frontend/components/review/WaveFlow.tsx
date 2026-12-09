@@ -44,6 +44,13 @@ export function WaveFlow() {
     try {
       const ov = await reviewApi.overview();
       setOverview(ov);
+      const link = readLink();
+      const linked = link ? await linkedPhase(ov, link) : null;
+      clearLink();
+      if (linked) {
+        setPhase(linked);
+        return;
+      }
       if (!ov.current) {
         setPhase({ kind: "done" });
         return;
@@ -191,6 +198,61 @@ export function WaveFlow() {
       {phase.kind === "done" ? <CaughtUp totalWaves={totalWaves} ruleChangesWaiting={ov?.ruleChangesWaiting ?? 0} isRuleManager={me.isRuleManager} /> : null}
     </WaterSection>
   );
+}
+
+/**
+ * Deep link from Slack: /review?wave=<field key>&record=<Pending record id>. Either part may be
+ * left out. Dropped from the address bar once it has been followed, so a reload or the DONE
+ * button goes back to the reviewer's own next wave.
+ */
+type ReviewLink = { wave: string | null; record: string | null };
+
+const WAVE_KEY = /^[a-z][a-z_]{0,60}$/;
+const RECORD_ID = /^rec[A-Za-z0-9]{1,40}$/;
+
+function readLink(): ReviewLink | null {
+  const params = new URLSearchParams(window.location.search);
+  const rawWave = params.get("wave");
+  const rawRecord = params.get("record");
+  const wave = rawWave && WAVE_KEY.test(rawWave) ? rawWave : null;
+  const record = rawRecord && RECORD_ID.test(rawRecord) ? rawRecord : null;
+  return wave || record ? { wave, record } : null;
+}
+
+function clearLink(): void {
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has("wave") && !params.has("record")) return;
+  params.delete("wave");
+  params.delete("record");
+  const rest = params.toString();
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
+}
+
+const NEEDS_WORK = new Set(["open", "back", "mine"]);
+
+/**
+ * Where a link lands: the record's bill in that wave while it still needs an answer; otherwise
+ * that wave's start screen, or its summary once every bill in it is answered. A record without a
+ * wave opens its first bill that still needs an answer. A bill someone already recorded never
+ * opens as a fresh bill. Null (an unknown or empty wave, or a record with nothing left) falls
+ * back to the reviewer's own next wave.
+ */
+async function linkedPhase(ov: WaveOverview, link: ReviewLink): Promise<Phase | null> {
+  const present = ov.waves.map((w) => w.wave);
+  if (link.wave) {
+    if (!present.includes(link.wave)) return null;
+    const wave = await reviewApi.wave(link.wave);
+    const item = link.record ? wave.items.find((i) => i.itemId === `${link.record}:${link.wave}`) : undefined;
+    if (item && NEEDS_WORK.has(item.state)) return { kind: "bill", wave, itemId: item.itemId, again: false };
+    if (wave.items.some((i) => NEEDS_WORK.has(i.state))) return { kind: "start", wave, variant: "start" };
+    return { kind: "complete", summary: await reviewApi.summary(link.wave) };
+  }
+  for (const key of present) {
+    const wave = await reviewApi.wave(key);
+    const item = wave.items.find((i) => i.itemId === `${link.record}:${key}`);
+    if (item && NEEDS_WORK.has(item.state)) return { kind: "bill", wave, itemId: item.itemId, again: false };
+  }
+  return null;
 }
 
 const LIVE_WAVE_MS = 15_000;
