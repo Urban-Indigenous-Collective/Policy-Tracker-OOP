@@ -26,6 +26,21 @@ from slack_client import SlackNotifier
 logger = logging.getLogger(__name__)
 
 
+def federal_pending_state(url: str, candidate, bill_data: dict, decoded_text: str) -> str:
+    """State for a federal_site Pending row. A U.S. Attorney district page keeps its district's
+    state even when the analysis calls a national-sounding release "National" (UIC, 2026-12-09:
+    district reposts of national DOJ releases were being filed under National)."""
+    from discovery.federal_jurisdiction import resolve_federal_pending_state
+
+    return resolve_federal_pending_state(
+        url=url,
+        candidate_state=getattr(candidate, "state", "") or "",
+        llm_state=str((bill_data or {}).get("State") or ""),
+        title=getattr(candidate, "title", "") or "",
+        body=(decoded_text or "")[:6000],
+    )
+
+
 @dataclass
 class DiscoveryRunStats:
     discovered: int = 0
@@ -158,6 +173,23 @@ class DiscoveryPipeline:
             return text or combined
         return combined
 
+    def _is_release_copy(self, candidate: Candidate, url: str, decoded_text: str) -> bool:
+        """True when a record with the same title already has saved text containing nearly
+        all of this candidate's sentences (a district repost with only a new dateline)."""
+        from discovery.release_copies import is_copy
+        from document_text_store import get_document_text_store
+
+        others = [u for u in self.duplicate_index.urls_with_title(candidate.title or "") if u != url]
+        store = get_document_text_store()
+        if not others or not store:
+            return False
+        texts = []
+        for other in others:
+            saved = store.get_usable(other)
+            if saved and saved.get("decoded_text"):
+                texts.append(saved["decoded_text"])
+        return is_copy(decoded_text, texts)
+
     def _reject(
         self,
         candidate: Candidate,
@@ -275,6 +307,10 @@ class DiscoveryPipeline:
             bill_processor = self.main_app.bill_processor
             bill_processor.compiled_bill = {}
 
+            if candidate.source == "federal_site" and candidate.title:
+                from doj_press_api import remember_title
+
+                remember_title(url, candidate.title)
             success, message = bill_processor.get_doc_text(url, doc_id=doc_id)
             if not success:
                 raise RuntimeError(message)
@@ -303,6 +339,11 @@ class DiscoveryPipeline:
                 self._reject(candidate, stats, verdict=analysis_gate.code)
                 return
 
+            if candidate.source == "federal_site" and self._is_release_copy(candidate, url, decoded_text):
+                logger.info("Word-for-word copy of a release already tracked; skipping %s", url)
+                self._reject(candidate, stats, verdict="duplicate_release_copy")
+                return
+
             bill_id = bill_processor.compiled_bill.get("bill_id")
             success, message = bill_processor.get_bill_details(bill_id)
             if not success:
@@ -319,6 +360,8 @@ class DiscoveryPipeline:
             bill_data = bill_processor.compiled_bill.get("bill_data")
             if not bill_data:
                 raise RuntimeError("No bill_data after processing")
+            if candidate.source == "federal_site":
+                bill_data["State"] = federal_pending_state(url, candidate, bill_data, decoded_text)
 
             source_label = (
                 "LegiScan"
@@ -362,6 +405,7 @@ class DiscoveryPipeline:
                 url,
                 state=bill_data.get("State", candidate.state),
                 bill_number=bill_data.get("Bill Number", ""),
+                title=bill_data.get("Name") or candidate.title or "",
                 extra_urls=[
                     bill_data.get(field) or ""
                     for field in ("Bill Overview", "Bill Overview (Link)", "Bill Text")

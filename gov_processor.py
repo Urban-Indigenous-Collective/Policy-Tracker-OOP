@@ -62,6 +62,17 @@ class GovProcessor:
                     return None, error
                 return decoded_text, None
 
+            # justice.gov press releases: read DOJ's official press-release API first (UIC,
+            # 2026-12-09), so a bot check on the web page never comes into it.
+            from doj_press_api import fetch_release_text, is_press_release_url
+
+            if is_press_release_url(url):
+                api_text = fetch_release_text(url)
+                if api_text:
+                    print("Read via DOJ's press-release API.")
+                    return api_text, None
+                print("Not found in DOJ's press-release API; using the web page.")
+
             # justice.gov / mass.gov: plain HTTP often returns an Akamai interstitial
             # shell (~2.5KB, empty title). Use the same HTTP→Playwright path as
             # discovery relevance so analysis sees the real press-release body.

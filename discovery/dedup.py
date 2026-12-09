@@ -18,11 +18,13 @@ class AirtableDuplicateIndex:
         self.airtable = airtable_client
         self._urls: set[str] = set()
         self._bill_keys: set[tuple[str, str]] = set()
+        self._titles: dict[str, set[str]] = {}
         self._loaded = False
 
     def refresh(self) -> None:
         self._urls.clear()
         self._bill_keys.clear()
+        self._titles.clear()
         for table in (self.airtable.live_table, self.airtable.pending_table):
             self._index_table(table)
         self._loaded = True
@@ -48,6 +50,7 @@ class AirtableDuplicateIndex:
             )
             if key:
                 self._bill_keys.add(key)
+            self._add_title(fields.get("Name") or fields.get("Title") or "", fields.get(BILL_OVERVIEW_LINK_FIELD) or "")
 
     def is_duplicate(
         self,
@@ -67,12 +70,28 @@ class AirtableDuplicateIndex:
             return True
         return False
 
+    def _add_title(self, title: str, url: str) -> None:
+        from discovery.release_copies import normalize_title
+
+        t = normalize_title(title)
+        if t and url:
+            self._titles.setdefault(t, set()).add(url)
+
+    def urls_with_title(self, title: str) -> list[str]:
+        """Overview URLs of records already in Main v3 or Pending with this exact title."""
+        from discovery.release_copies import normalize_title
+
+        if not self._loaded:
+            self.refresh()
+        return sorted(self._titles.get(normalize_title(title), set()))
+
     def register(
         self,
         url: str = "",
         state: str = "",
         bill_number: str = "",
         extra_urls: Iterable[str] | None = None,
+        title: str = "",
     ) -> None:
         """Track a newly written Pending record so later candidates in the same run dedupe."""
         if url:
@@ -86,3 +105,5 @@ class AirtableDuplicateIndex:
         key = bill_identity_key(state, bill_number)
         if key:
             self._bill_keys.add(key)
+        if title:
+            self._add_title(title, url)

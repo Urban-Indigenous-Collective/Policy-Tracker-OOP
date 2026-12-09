@@ -135,3 +135,17 @@ def test_duplicate_federal_url_in_bill_text_field():
     assert index.is_duplicate(
         "https://justice.gov/usao-ak/pr/pilot-projects-launched-address-missing-and-murdered-indigenous-persons"
     )
+
+
+def test_titles_are_indexed_for_repost_checks():
+    client = FakeAirtable(
+        live_records=[{"fields": {"Name": "Justice Department Strengthens Efforts", "Bill Overview (Link)": "https://www.justice.gov/opa/pr/a"}}],
+        pending_records=[{"fields": {"Name": "justice department strengthens efforts", "Bill Overview (Link)": "https://www.justice.gov/usao-co/pr/a"}}],
+    )
+    index = AirtableDuplicateIndex(client)
+    assert index.urls_with_title("Justice Department Strengthens Efforts!") == [
+        "https://www.justice.gov/opa/pr/a",
+        "https://www.justice.gov/usao-co/pr/a",
+    ]
+    index.register("https://www.justice.gov/usao-nv/pr/a", title="Justice Department Strengthens Efforts")
+    assert len(index.urls_with_title("Justice Department Strengthens Efforts")) == 3

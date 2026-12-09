@@ -94,3 +94,22 @@ def test_resolve_pending_uses_llm_when_url_unambiguous_and_inferred_national():
         body="The U.S. Attorney's Office for the Eastern District of North Carolina ...",
     )
     assert resolved == "NC"
+
+
+def test_pipeline_keeps_district_state_when_analysis_says_national():
+    from types import SimpleNamespace
+
+    from discovery.pipeline import federal_pending_state
+
+    url = "https://www.justice.gov/usao-co/pr/justice-department-strengthens-efforts-address-crisis-missing-or-murdered-indigenous"
+    candidate = SimpleNamespace(state="CO", title="Justice Department Strengthens Efforts")
+    assert federal_pending_state(url, candidate, {"State": "National"}, "DENVER -- The Justice Department ...") == "CO"
+
+
+def test_pipeline_keeps_national_for_doj_headquarters():
+    from types import SimpleNamespace
+
+    from discovery.pipeline import federal_pending_state
+
+    candidate = SimpleNamespace(state="National", title="Readout")
+    assert federal_pending_state(DOJ_HQ_OPA, candidate, {"State": "National"}, "") == "National"

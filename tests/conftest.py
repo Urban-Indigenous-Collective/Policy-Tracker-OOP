@@ -24,3 +24,18 @@ def no_real_slack_or_mail(monkeypatch):
     monkeypatch.setenv("SLACK_WEBHOOK_URL", "")
     monkeypatch.setenv("SLACK_SUBSCRIBERS_WEBHOOK_URL", "")
     monkeypatch.setenv("STATE_SUBSCRIBE_MAIL_PROVIDER", "log")
+
+
+@pytest.fixture(autouse=True)
+def no_real_doj_api(monkeypatch):
+    """Never call DOJ's press-release API from tests. This replaces ``requests.get`` for the
+    whole test (the module is shared), so no test reaches the network through it; a test that
+    needs a response patches it or passes a fake session."""
+    import requests
+
+    import doj_press_api
+
+    def _blocked(*args, **kwargs):
+        raise requests.ConnectionError("DOJ API blocked in tests")
+
+    monkeypatch.setattr(doj_press_api.requests, "get", _blocked)
