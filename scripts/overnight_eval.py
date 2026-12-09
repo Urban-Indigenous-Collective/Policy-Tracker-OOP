@@ -647,6 +647,85 @@ def cmd_prepare_live(args) -> int:
     return 0
 
 
+def settled_portal_answers(db_path: str) -> dict[str, dict]:
+    """item id -> the reviewer's final answer, for answers recorded in the portal (read-only).
+    Only 'recorded' counts: a 'pending' answer can still change once the model's pushback
+    comes back. The latest recorded answer per item wins."""
+    import sqlite3
+
+    if not db_path or not Path(db_path).exists():
+        return {}
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn.row_factory = sqlite3.Row
+    try:
+        rows = conn.execute(
+            "SELECT a.id, a.item_id, a.final_answer, a.first_answer, a.draft_answer, a.why, a.settled, p.name AS person "
+            "FROM answers a LEFT JOIN people p ON p.id = a.person_id WHERE a.status = 'recorded' ORDER BY a.id"
+        ).fetchall()
+    finally:
+        conn.close()
+    out: dict[str, dict] = {}
+    for r in rows:
+        out[r["item_id"]] = {
+            "answer": (r["final_answer"] or r["first_answer"] or "").strip(),
+            "draft": r["draft_answer"] or "",
+            "why": r["why"] or "",
+            "settled": r["settled"] or "",
+            "person": r["person"] or "",
+        }
+    return out
+
+
+def settled_items(pending: list[dict], answers: dict[str, dict]) -> list[dict]:
+    """Pending rows whose every flagged answer has a recorded portal answer: ready to close.
+    ``final`` holds the reviewer's answer where one was flagged and the row's answer
+    elsewhere, for the answer-locked explanation pass."""
+    from needs_check import flagged_fields
+
+    out = []
+    for rec in pending:
+        f = rec.get("fields") or {}
+        if f.get("Review Status") != "Pending Review" or not f.get("Flags open"):
+            continue
+        flagged = flagged_fields(str(f.get("Needs check") or ""))
+        if not flagged or any(f"{rec['id']}:{q}" not in answers for q in flagged):
+            continue
+        final = {q: f.get(col) for q, col in ep.EVAL_FIELDS.items()}
+        reviewed = {}
+        for q in flagged:
+            a = answers[f"{rec['id']}:{q}"]
+            final[q] = a["answer"] or final[q]
+            reviewed[q] = a
+        out.append(
+            {
+                "record_id": rec["id"], "table": "Pending", "role": "settled", "url": ep.record_url(f),
+                "state": f.get("State") or "", "title": f.get("Name") or "",
+                "final": final, "current": {q: f.get(col[:-1]) for q, col in ep.EVAL_FIELDS.items()},
+                "sponsors": str(f.get("Indigenous Sponsorship") or ""), "reviewed": reviewed,
+            }
+        )
+    return out
+
+
+def cmd_prepare_settled(args) -> int:
+    """Close the review loop (UIC, 2026-12-09): the Pending rows a reviewer has finished in the
+    portal, with their answers locked in, ready for the explanation pass and approval
+    (scripts/close_review_loop.py). Read-only."""
+    from airtable_client import AirtableClient
+
+    client = AirtableClient()
+    pending = client.pending_table.all()
+    rd = run_dir(args)
+    (rd / "snapshot.json").write_text(
+        json.dumps({"taken_at": datetime.now(timezone.utc).isoformat(), "pending": pending, "live": []}, ensure_ascii=False, default=str)
+    )
+    items = settled_items(pending, settled_portal_answers(os.getenv("NIGHTLY_REVIEW_DB", "")))
+    (rd / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
+    logger.info("prepare-settled: %d Pending rows finished in the portal", len(items))
+    print(json.dumps({"settled": len(items)}))
+    return 0
+
+
 def cmd_texts(args) -> int:
     """Fill texts/<record>.json without fetching anything: copy the text an earlier run saved
     for the same record or URL (EXPLAIN_TEXT_RUNS, comma-separated run names), else use the
@@ -659,7 +738,7 @@ def cmd_texts(args) -> int:
     by_id: dict[str, Path] = {}
     by_url: dict[str, Path] = {}
     for name in [n.strip() for n in os.getenv("EXPLAIN_TEXT_RUNS", "").split(",") if n.strip()]:
-        src = Path(args.out) / f"run-{name}"
+        src = Path(name) if name.startswith("/") else Path(args.out) / f"run-{name}"  # a run name, or a run directory
         for item in json.loads((src / "items.json").read_text()) if (src / "items.json").exists() else []:
             p = src / "texts" / f"{item['record_id']}.json"
             if p.exists():
@@ -842,7 +921,7 @@ def _human_edits(rd: Path, items: dict) -> dict[str, bool | None]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["snapshot", "prepare-wave", "prepare-gold", "merge-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "perq", "report", "prepare-live", "texts", "explain"])
+    parser.add_argument("stage", choices=["snapshot", "prepare-wave", "prepare-settled", "prepare-gold", "merge-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "perq", "report", "prepare-live", "texts", "explain"])
     parser.add_argument("--from-run", default="")
     parser.add_argument("--out", default=str(ROOT / "data" / "eval"))
     parser.add_argument("--run-date", default=date.today().isoformat())
@@ -860,7 +939,7 @@ def main() -> int:
     load_dotenv(ROOT / ".env")
     block_airtable_writes()
     sys.path.insert(0, str(ROOT / "scripts"))
-    return {"snapshot": cmd_snapshot, "prepare-wave": cmd_prepare_wave, "prepare-gold": cmd_prepare_gold, "merge-gold": cmd_merge_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "perq": cmd_perq, "report": cmd_report, "prepare-live": cmd_prepare_live, "texts": cmd_texts, "explain": cmd_explain}[
+    return {"snapshot": cmd_snapshot, "prepare-wave": cmd_prepare_wave, "prepare-settled": cmd_prepare_settled, "prepare-gold": cmd_prepare_gold, "merge-gold": cmd_merge_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "perq": cmd_perq, "report": cmd_report, "prepare-live": cmd_prepare_live, "texts": cmd_texts, "explain": cmd_explain}[
         args.stage
     ](args)
 

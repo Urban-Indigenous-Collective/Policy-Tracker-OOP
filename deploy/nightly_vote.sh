@@ -3,7 +3,11 @@
 # root from policy-nightly-vote.timer, after the 2 AM discovery run and before the 7:30 AM
 # Slack digest:
 #
-#   top the review portal up to 20 open documents (a rolling wave, UIC 2026-12-09): every new
+#   close the loop first: a Pending row whose flagged answers are all recorded in the portal gets
+#   the reviewer's answers, explanations rewritten for them (answer-locked pass, checked), summary
+#   sentences a source contradicts removed, and Review Status = Approved, which the approval sync
+#   publishes; a row whose explanations fail their checks is held and named in the digest
+#   -> then top the review portal up to 20 open documents (a rolling wave, UIC 2026-12-09): every new
 #   arrival, then the oldest waiting Pending Review rows; nothing is skipped for its age
 #   -> documents an earlier vote already scored (NIGHTLY_VOTE_REUSE, e.g. the backlog run) are
 #      placed from that vote; the rest get Qwen draft, Qwen re-check, second look, per-question
@@ -72,7 +76,7 @@ run() {  # run NAME CMD...: a throwaway container from the prod image (deployed 
     -e PERQ_EXAMPLES_PATH=/app/registry/perq_examples.json -e RELEASE_VOTERS=draft,perq,gemma \
     -e EVAL_HOST_OUT="$OUT" -e LLM_CACHE_DIR=/app/data/eval/llm_cache -e LLM_MAX_CONTEXT_TOKENS=131072 \
     -e NIGHTLY_REVIEW_DB=/app/review_ro/review.db -e NIGHTLY_VOTE_STATE=/app/data/eval/state.json \
-    -e NIGHTLY_VOTE_REUSE="$NIGHTLY_VOTE_REUSE" \
+    -e NIGHTLY_VOTE_REUSE="$NIGHTLY_VOTE_REUSE" -e EXPLAIN_TEXT_RUNS="${EXPLAIN_TEXT_RUNS:-}" \
     -v "$VOLUME":/app/data -v "$OUT":/app/data/eval \
     -v policy-tracker_review_data:/app/review_ro:ro -v "$BASE/data_eval":/app/reuse \
     -v "$PROD/data/instruments.json":/app/registry/instruments.json:ro \
@@ -127,7 +131,25 @@ until nightly_done; do
 done
 qwen_ok || { write_skip "the Qwen model wasn't answering"; exit 0; }
 
-# 3. Plan tonight's additions to the wave, then run the Qwen voters on the ones needing a fresh vote.
+# 3. Close the loop: approve the rows reviewers finished in the portal (Qwen writes their explanations).
+CRUN="$RUN-close"
+# Saved text for the explanations: earlier nights' runs and the runs whose votes are reused.
+EXPLAIN_TEXT_RUNS="$(ls -d "$OUT"/run-nightly-* 2>/dev/null | xargs -rn1 basename | sed 's/^run-//' | paste -sd, -)"
+for r in ${NIGHTLY_VOTE_REUSE//,/ }; do EXPLAIN_TEXT_RUNS="$EXPLAIN_TEXT_RUNS,$(dirname "$r")"; done
+export EXPLAIN_TEXT_RUNS
+run settled python scripts/overnight_eval.py prepare-settled --run-date "$CRUN" --out /app/data/eval; log "prepare-settled exit $?"
+NS=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$OUT/run-$CRUN/items.json" 2>/dev/null || echo 0)
+if [ "$NS" != 0 ]; then
+  log "$NS rows finished in the portal"
+  run texts python scripts/overnight_eval.py texts --run-date "$CRUN" --out /app/data/eval; log "texts exit $?"
+  run explain python scripts/overnight_eval.py explain --base-url http://host.docker.internal:8080/v1 \
+    --model-name Qwen3.6-27B-Q8_0.gguf --run-date "$CRUN" --out /app/data/eval; log "explain exit $?"
+  run close python scripts/close_review_loop.py --run-dir "/app/data/eval/run-$CRUN" --apply \
+    --results "/app/data/eval/run-$CRUN/closed.json"
+  log "close exit $?"
+fi
+
+# 4. Plan tonight's additions to the wave, then run the Qwen voters on the ones needing a fresh vote.
 stage prepare-wave; rc=$?; log "prepare-wave exit $rc"
 [ $rc = 0 ] || { write_skip "couldn't read Pending"; exit 0; }
 RD="$OUT/run-$RUN"
@@ -139,7 +161,7 @@ if [ "$N" != 0 ]; then
     stage $s --base-url http://host.docker.internal:8080/v1 --model-name Qwen3.6-27B-Q8_0.gguf; log "$s exit $?"
   done
 
-  # 4. Gemma 4 (the third voter), bounded by the deadline; Qwen always comes back (trap).
+  # Gemma 4 (the third voter), bounded by the deadline; Qwen always comes back (trap).
   secs=$(( $(date -d "$DEADLINE" +%s) - $(date +%s) ))
   if [ "$secs" -gt 600 ]; then
     until_utc=$(date -u -d "+$((secs + 600)) seconds" --iso-8601=seconds)
@@ -178,9 +200,11 @@ while read -r i report k; do
 done < "$RD/reuse_batches.txt"
 
 # 6. Remember failures and refused reuses; leave the results for the 7:30 digest.
-python3 - "$RD" "$STATE" "$RESULTS" <<'PY'
+python3 - "$RD" "$STATE" "$RESULTS" "$OUT/run-$CRUN/closed.json" <<'PY'
 import json, sys, pathlib, datetime as d
 rd, state_path, results_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
+closed_path = pathlib.Path(sys.argv[4])
+closed = json.loads(closed_path.read_text()) if closed_path.exists() else {}
 plan = json.loads((rd / "wave_plan.json").read_text())
 state = json.loads(state_path.read_text()) if state_path.exists() else {}
 fails, refused = state.setdefault("failures", {}), set(state.get("reuse_skipped") or [])
@@ -219,6 +243,8 @@ wave = {
     "parked": [{"record_id": rid, "title": snap.get(rid, {}).get("Name", ""), "state": snap.get(rid, {}).get("State", "")} for rid in plan["parked"]],
     "not_written": [{"record_id": r["record_id"], "title": snap.get(r["record_id"], {}).get("Name", ""), "why": r.get("skipped", "")} for r in records if not r.get("written") and r.get("skipped") != "nothing flagged"],
 }
+wave["approved"] = [{k: a.get(k) for k in ("record_id", "state", "title", "changed_answers", "removed_sentences")} for a in closed.get("approved") or []]
+wave["held"] = closed.get("held") or []
 results_path.write_text(json.dumps({"finished_at": d.datetime.now(d.timezone.utc).isoformat(), "records": records, "wave": wave}, indent=1))
 print("wave:", {k: (len(v) if isinstance(v, list) else v) for k, v in wave.items()})
 PY

@@ -107,6 +107,17 @@ def wave_summary(results: dict[str, Any]) -> str:
     base = portal_base()
     if base:
         lines[0] += f" <{base}|Open the portal>"
+    approved = wave.get("approved") or []
+    if approved:
+        lines.append(f"*Approved tonight from the portal ({len(approved)}), publishing with the next approval sync:*")
+        for a in approved[:15]:
+            changed = a.get("changed_answers") or {}
+            extra = f" — reviewer changed {len(changed)} answer{'s' if len(changed) != 1 else ''}" if changed else ""
+            if a.get("removed_sentences"):
+                extra += f"; {len(a['removed_sentences'])} contradicted summary sentence(s) removed"
+            lines.append(f"• {a.get('state', '')} {a.get('title', '') or a.get('record_id')}{extra}")
+    for h in (wave.get("held") or [])[:10]:
+        lines.append(f"• Finished in the portal but held: {h.get('title', '') or h.get('record_id')} ({h.get('why', '')})")
     for d in (wave.get("parked") or [])[:10]:
         lines.append(f"• Parked after 3 failed nights, needs a person: {d.get('state', '')} {d.get('title', '') or d.get('record_id')}")
     for d in (wave.get("not_written") or [])[:10]:

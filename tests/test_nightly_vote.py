@@ -192,3 +192,109 @@ def test_slack_note_for_an_all_agreed_new_arrival_and_the_wave_summary(monkeypat
     text = vote_links.wave_summary(res)
     assert "20 documents open" in text and "150 still waiting" in text and "30 all-agreed" in text
     assert "Broken page" in text and "<https://p.org/review|Open the portal>" in text
+
+
+# --- closing the loop ---------------------------------------------------------------------
+
+import close_review_loop  # noqa: E402
+
+
+def _flagged_row(rid, needs, **fields):
+    f = {"Review Status": "Pending Review", "Flags open": 2, "Needs check": needs, "Name": rid, "State": "MS",
+         "Bill Overview (Link)": "https://x.gov/a", "Mechanisms for Evaluation?": "No", "Prevention Efforts?": "Yes", **fields}
+    return {"id": rid, "fields": f}
+
+
+_TWO = (
+    "• Prevention Efforts? proposed Yes (draft Yes; per-question pass No; Gemma re-check Yes)\n"
+    "• Mechanisms for Evaluation? proposed No (draft No; per-question pass Yes; Gemma re-check No)\n"
+    '• Summary sentence to confirm: "It funds ten new officers." (a source says otherwise, Gemma)\n'
+    '• Summary sentence to confirm: "It began in 2019." (no supporting text found, Qwen)'
+)
+
+
+def test_a_row_is_ready_to_close_only_when_every_flagged_answer_is_recorded():
+    rows = [_flagged_row("recDone", _TWO), _flagged_row("recHalf", _TWO), _flagged_row("recApproved", _TWO, **{"Review Status": "Approved"})]
+    answers = {
+        "recDone:prevention_efforts": {"answer": "No", "draft": "Yes", "person": "Austin"},
+        "recDone:mechanisms": {"answer": "No", "draft": "No", "person": "Austin"},
+        "recHalf:prevention_efforts": {"answer": "Yes", "draft": "Yes"},
+        "recApproved:prevention_efforts": {"answer": "Yes", "draft": "Yes"}, "recApproved:mechanisms": {"answer": "No", "draft": "No"},
+    }
+    items = overnight_eval.settled_items(rows, answers)
+    assert [i["record_id"] for i in items] == ["recDone"]
+    assert items[0]["final"]["prevention_efforts"] == "No" and items[0]["final"]["mechanisms"] == "No"
+
+
+def test_portal_answers_count_only_once_recorded(tmp_path):
+    import sqlite3
+
+    db = tmp_path / "review.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE people (id INTEGER, name TEXT)")
+    c.execute("CREATE TABLE answers (id INTEGER, item_id TEXT, final_answer TEXT, first_answer TEXT, draft_answer TEXT, why TEXT, settled TEXT, status TEXT, person_id INTEGER)")
+    c.execute("INSERT INTO people VALUES (1, 'Austin')")
+    c.executemany("INSERT INTO answers VALUES (?,?,?,?,?,?,?,?,1)", [
+        (1, "recA:mechanisms", "No", "Yes", "Yes", "", "changed", "recorded"),
+        (2, "recA:prevention_efforts", None, "Yes", "No", "", "", "pending"),
+        (3, "recA:mechanisms", "Somewhat", "Somewhat", "Yes", "", "kept", "recorded"),
+    ])
+    c.commit()
+    c.close()
+    got = overnight_eval.settled_portal_answers(str(db))
+    assert set(got) == {"recA:mechanisms"} and got["recA:mechanisms"]["answer"] == "Somewhat" and got["recA:mechanisms"]["person"] == "Austin"
+
+
+def test_closing_writes_answers_explanations_and_drops_only_contradicted_sentences():
+    item = {"final": {q: None for q in overnight_eval.ep.EVAL_FIELDS} | {"prevention_efforts": "No", "mechanisms": "No"},
+            "reviewed": {"prevention_efforts": {"answer": "No", "draft": "Yes", "person": "Austin"}, "mechanisms": {"answer": "No", "draft": "No"}}}
+    expl = {"prevention_efforts": {"explanation": "No. ... It is No because ..."}}
+    current = {"Summary": "It creates a task force. It funds ten new officers. It began in 2019.", "Needs check": _TWO}
+    fields, notes = close_review_loop.closing_fields(item, expl, current)
+    assert fields["Prevention Efforts?"] == "No" and fields["Prevention Efforts"].startswith("No.")
+    assert fields["Summary"] == "It creates a task force. It began in 2019."
+    assert notes["removed_sentences"] == ["It funds ten new officers."]
+    assert notes["changed_answers"] == {"prevention_efforts": {"draft": "Yes", "final": "No", "by": "Austin"}}
+
+
+def _close_run(tmp_path, monkeypatch, explanation_status, current_fields):
+    rd = tmp_path / "run"
+    rd.mkdir(parents=True)
+    row = _flagged_row("recDone", _TWO)
+    (rd / "snapshot.json").write_text(json.dumps({"pending": [row]}))
+    item = overnight_eval.settled_items([row], {"recDone:prevention_efforts": {"answer": "No", "draft": "Yes"}, "recDone:mechanisms": {"answer": "No", "draft": "No"}})[0]
+    (rd / "items.json").write_text(json.dumps([item]))
+    expl = {q: {"explanation": f"Yes. ... It is Yes because {q}."} for q in overnight_eval.ep.EVAL_FIELDS}
+    (rd / "explanations.jsonl").write_text(json.dumps({"record_id": "recDone", "status": explanation_status, "explanations": expl, "flagged": ["gender_inclusive"]}) + "\n")
+    client = MagicMock()
+    client.pending_table.get.return_value = {"fields": current_fields}
+    monkeypatch.setattr("airtable_client.AirtableClient", lambda: client)
+    monkeypatch.setattr(sys, "argv", ["x", "--run-dir", str(rd), "--apply", "--results", str(rd / "closed.json")])
+    close_review_loop.main()
+    return client, json.loads((rd / "closed.json").read_text()), rd
+
+
+def test_close_approves_a_finished_row_and_backs_it_up(tmp_path, monkeypatch):
+    client, out, rd = _close_run(tmp_path, monkeypatch, "ok", _flagged_row("recDone", _TWO)["fields"])
+    rid, fields = client.pending_table.update.call_args.args
+    assert rid == "recDone" and fields["Review Status"] == "Approved" and fields["Flags open"] == 0
+    assert fields["Prevention Efforts?"] == "No"
+    assert (rd / "backups" / "Pending_recDone.json").exists()
+    assert out["approved"][0]["record_id"] == "recDone" and not out["held"]
+
+
+def test_close_holds_rows_whose_explanations_failed_or_that_changed(tmp_path, monkeypatch):
+    client, out, _ = _close_run(tmp_path, monkeypatch, "needs_review", _flagged_row("recDone", _TWO)["fields"])
+    client.pending_table.update.assert_not_called()
+    assert "gender_inclusive" in out["held"][0]["why"]
+    changed = _flagged_row("recDone", "• Prevention Efforts? proposed No (draft No)")["fields"]
+    client2, out2, _ = _close_run(tmp_path / "b", monkeypatch, "ok", changed)
+    client2.pending_table.update.assert_not_called()
+    assert "changed since" in out2["held"][0]["why"]
+
+
+def test_needs_check_and_flags_never_reach_the_live_table():
+    import approval_sync
+
+    assert "Needs check" not in approval_sync._LIVE_WRITABLE_FIELDS
+    assert "Flags open" not in approval_sync._LIVE_WRITABLE_FIELDS
