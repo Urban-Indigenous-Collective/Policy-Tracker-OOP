@@ -89,11 +89,85 @@ def test_waf_block_falls_back_to_headless_browser():
 def test_missing_page_does_not_try_browser():
     processor = _processor_for_fallback()
     with patch("gov_processor.requests.get", return_value=_response(404)), patch(
-        "gov_processor.fetch_html_via_browser"
-    ) as browser:
+        "gov_processor.archived_copy_url", return_value=None
+    ), patch("gov_processor.fetch_html_via_browser") as browser:
         text, err = processor.get_gov_document_text("https://leg.colorado.gov/bills/nope")
     assert text is None and "HTTP 404" in err
     browser.assert_not_called()
+
+
+ALASKA = "https://gov.alaska.gov/proclamations/missing-and-murdered-indigenous-persons-awareness-day/"
+
+
+def _availability(snapshot):
+    r = MagicMock()
+    r.json.return_value = {"archived_snapshots": {"closest": snapshot} if snapshot else {}}
+    return r
+
+
+def test_dead_page_uses_internet_archive_copy():
+    processor = _processor_for_fallback()
+    snapshot = {"available": True, "status": "200", "timestamp": "20220814000000"}
+    archived_page = _response(200, b"<html>Missing and Murdered Indigenous Persons Awareness Day</html>")
+    calls = []
+
+    def fake_get(url, **kwargs):
+        calls.append(url)
+        if url == ALASKA:
+            return _response(404)
+        if "wayback/available" in url:
+            assert kwargs["params"] == {"url": ALASKA}
+            return _availability(snapshot)
+        return archived_page
+
+    with patch("gov_processor.requests.get", side_effect=fake_get), patch(
+        "gov_processor.fetch_html_via_browser"
+    ) as browser:
+        text, err = processor.get_gov_document_text(ALASKA)
+
+    assert err is None and "Awareness Day" in text
+    assert calls[-1] == f"https://web.archive.org/web/20220814000000id_/{ALASKA}"
+    browser.assert_not_called()
+
+
+def test_dead_page_with_no_archive_copy_is_still_an_error():
+    processor = _processor_for_fallback()
+
+    def fake_get(url, **kwargs):
+        return _availability(None) if "wayback/available" in url else _response(404)
+
+    with patch("gov_processor.requests.get", side_effect=fake_get):
+        text, err = processor.get_gov_document_text(ALASKA)
+    assert text is None and "HTTP 404" in err
+
+
+def test_failed_archive_fetch_keeps_the_original_404():
+    processor = _processor_for_fallback()
+    snapshot = {"available": True, "status": "200", "timestamp": "20220814000000"}
+
+    def fake_get(url, **kwargs):
+        if "wayback/available" in url:
+            return _availability(snapshot)
+        if "web.archive.org" in url:
+            return _response(503)
+        return _response(404)
+
+    with patch("gov_processor.requests.get", side_effect=fake_get), patch(
+        "gov_processor.fetch_html_via_browser"
+    ) as browser:
+        text, err = processor.get_gov_document_text(ALASKA)
+    assert text is None and "HTTP 404" in err
+    browser.assert_not_called()
+
+
+def test_dead_pdf_does_not_check_archive():
+    processor = _processor_for_fallback()
+    with patch("gov_processor.requests.get", return_value=_response(404)), patch(
+        "gov_processor.archived_copy_url"
+    ) as archive:
+        text, err = processor.get_gov_document_text("https://example.gov/plan.pdf")
+    assert text is None
+    archive.assert_not_called()
 
 
 def test_blocked_pdf_does_not_try_browser():

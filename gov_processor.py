@@ -14,6 +14,25 @@ from discovery.fetchers import (
 from federal_register_client import FederalRegisterAPI
 
 
+def archived_copy_url(url):
+    """Raw-bytes URL of the Internet Archive's latest good capture of a page, or None.
+
+    Agencies move or delete pages (Alaska's MMIP proclamations all 404 now), but
+    the archive usually kept them. The "id_" form returns the original page
+    without the archive's toolbar, so text extraction sees the same HTML.
+    """
+    try:
+        r = requests.get(
+            "https://archive.org/wayback/available", params={"url": url}, timeout=30
+        )
+        snap = (r.json().get("archived_snapshots") or {}).get("closest") or {}
+        if not snap.get("available") or str(snap.get("status")) != "200":
+            return None
+        return f"https://web.archive.org/web/{snap['timestamp']}id_/{url}"
+    except Exception:
+        return None
+
+
 class GovProcessor:
     def __init__(self, document_processor, indigenous_db):
         self.document_processor = document_processor
@@ -90,12 +109,31 @@ class GovProcessor:
             print(f"Response status code: {response.status_code}")
             content_type = response.headers.get("Content-Type", "")
             raw = response.content
+            lowered = url.lower().split("#")[0]
+            is_pdf = lowered.endswith(".pdf") or ".pdf?" in lowered
+            if response.status_code in (404, 410) and not is_pdf:
+                archived = archived_copy_url(url)
+                if archived:
+                    print(f"HTTP {response.status_code}; using the Internet Archive copy {archived}")
+                    try:
+                        copy = requests.get(
+                            archived,
+                            headers={"User-Agent": BROWSER_UA},
+                            timeout=90,
+                            allow_redirects=True,
+                        )
+                    except requests.RequestException as e:
+                        print(f"Internet Archive fetch failed: {e}")
+                        copy = None
+                    if copy is not None and copy.status_code == 200:
+                        response = copy
+                        content_type = response.headers.get("Content-Type", "")
+                        raw = response.content
             blocked = response.status_code != 200 or looks_like_bot_wall(
                 raw.decode("utf-8", errors="replace")
             )
             if blocked:
-                lowered = url.lower().split("#")[0]
-                if response.status_code in (404, 410) or lowered.endswith(".pdf") or ".pdf?" in lowered:
+                if response.status_code in (404, 410) or is_pdf:
                     error_msg = f"Failed to retrieve .gov URL: HTTP {response.status_code}"
                     print(error_msg)
                     return None, error_msg
