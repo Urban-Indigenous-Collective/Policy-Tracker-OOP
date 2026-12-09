@@ -41,12 +41,24 @@ export function ReviewWater({ level, strength, on, variant = "page", className }
     const t0 = performance.now();
     let raf = 0;
 
+    // Sizes come from ResizeObserver, never from per-frame layout reads: reading the page's
+    // position each frame made the water line follow the scroll (and lag it on phones).
+    let w = canvas.clientWidth;
+    let h = canvas.clientHeight;
+    const wrap = variant === "page" ? canvas.parentElement?.parentElement : null;
+    let wrapH = wrap ? wrap.clientHeight : 0;
+    const ro = new ResizeObserver(() => {
+      w = canvas.clientWidth;
+      h = canvas.clientHeight;
+      if (wrap) wrapH = wrap.clientHeight;
+    });
+    ro.observe(canvas);
+    if (wrap) ro.observe(wrap);
+
     const paint = (now: number) => {
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       const dpr = Math.min(window.devicePixelRatio || 1, reviewWater.maxDevicePixelRatio);
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
       if (!w || !h) return;
       if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
         canvas.width = Math.floor(w * dpr);
@@ -62,14 +74,10 @@ export function ReviewWater({ level, strength, on, variant = "page", className }
       const target = targetRef.current;
       current += reduced ? target - current : (target - current) * reviewWater.levelEasePerFrame;
 
-      // Visible part of the layer: the wrapper may end before the window does.
-      let visible = h;
-      const wrap = canvas.parentElement?.parentElement;
-      if (wrap && variant === "page") {
-        const wr = wrap.getBoundingClientRect();
-        const cr = canvas.getBoundingClientRect();
-        visible = Math.max(0, Math.min(h, wr.bottom - cr.top));
-      }
+      // Measure the level against the part of the layer the content covers: a page shorter
+      // than the window clips the layer, so a level taken from the full window would hide
+      // the water. The content's height doesn't change on scroll, so the line holds still.
+      const visible = wrap && wrapH ? Math.min(h, wrapH) : h;
       const s = reviewWater.strength[strengthRef.current];
       const amp = Math.min(s.ampOfHeight * h, s.ampMaxPx) * s.ampScale;
       const refW = strengthRef.current === "mobile" ? reviewWater.referenceWidthMobilePx : reviewWater.referenceWidthPx;
@@ -119,7 +127,10 @@ export function ReviewWater({ level, strength, on, variant = "page", className }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+    };
   }, [variant]);
 
   return <canvas ref={canvasRef} aria-hidden="true" className={className ?? "block h-full w-full"} />;
