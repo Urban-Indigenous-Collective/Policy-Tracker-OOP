@@ -12,12 +12,14 @@ import { reviewApi, ReviewApiError, type TokenInfo } from "@/lib/review/api";
 export function SignInFrame({ children }: { children: React.ReactNode }) {
   return (
     <div className="uic-review-root uic-review-signin relative flex min-h-dvh flex-1 flex-col overflow-clip bg-review-sky text-foreground">
-      {/* Design layers: a still gradient of the water, the moving water, then a 24% black veil. */}
-      <div className="uic-review-signin-sky absolute inset-0" aria-hidden="true" />
-      <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+      {/* Design layers: a still gradient of the water, the moving water, then a 24% black veil.
+          Pinned to the large viewport (lvh), so on iOS Safari the water runs under the floating
+          address bar instead of stopping at its edge. */}
+      <div className="uic-review-signin-sky pointer-events-none fixed inset-x-0 top-0 h-lvh" aria-hidden="true" />
+      <div className="pointer-events-none fixed inset-x-0 top-0 h-lvh" aria-hidden="true">
         <ReviewWater level={reviewWater.level.signIn} strength="full" on variant="signIn" />
       </div>
-      <div className="absolute inset-0 bg-[rgb(0_0_0/0.24)]" aria-hidden="true" />
+      <div className="pointer-events-none fixed inset-x-0 top-0 h-lvh bg-[rgb(0_0_0/0.24)]" aria-hidden="true" />
       <div className="relative z-[2] flex min-h-dvh flex-col">
         <div className="h-[3px] bg-accent" aria-hidden="true" />
         <header className="flex items-center px-5 py-3 lg:justify-between lg:px-20 lg:py-[26px]">

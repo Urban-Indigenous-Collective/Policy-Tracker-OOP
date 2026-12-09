@@ -111,12 +111,17 @@
     overflow: clip;
   }
 
+  /* Large viewport (lvh): on iOS the layer runs under Safari's floating address bar. Its own
+     compositing layer, so Safari moves it with the scroll instead of repainting it. */
   :where(.uic-review-water-layer) {
     position: sticky;
     top: 0;
     height: 100vh;
+    height: 100lvh;
     margin-bottom: -100vh;
+    margin-bottom: -100lvh;
     pointer-events: none;
+    will-change: transform;
   }
 
   :where(.uic-review-water-content) {
