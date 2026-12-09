@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from airtable_fields import BILL_OVERVIEW_LINK_FIELD, LIVE_REVIEW_STATUS_FIELD
+from public_api.source_archive import archive_links
 from public_api.states import normalize_public_state
 
 _SLUG_SAFE = re.compile(r"[^a-z0-9]+")
@@ -65,6 +66,8 @@ def record_to_bill_dto(record: dict[str, Any], *, include_analysis: bool = False
         "indigenousRepresentationRequired": _eval_answer(fields, "Indigenous Representation Required?"),
         "hasIndigenousSponsorship": _has_indigenous_sponsorship(fields),
     }
+    # Wayback copy (and raw file, for PDFs) when the source page is gone or blocked.
+    dto.update(archive_links(dto["billOverviewUrl"]))
     if isinstance(dto["categories"], str):
         dto["categories"] = [dto["categories"]]
 

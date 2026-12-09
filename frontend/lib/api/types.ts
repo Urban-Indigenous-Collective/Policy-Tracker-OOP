@@ -63,6 +63,10 @@ export type PublicBill = {
   billOverviewUrl: string;
   optionalLink?: string;
   billTextUrl?: string;
+  /** Wayback Machine copy, set only when the source page is gone or blocked. */
+  archivedUrl?: string;
+  /** Raw archived file, set only when that source is a PDF or document file. */
+  originalFileUrl?: string;
   categories: string[];
   /** Main v3 eval selects. Drawer filters treat `"Yes"` and `"Somewhat"` as a match. */
   mechanismsForEvaluation?: string;

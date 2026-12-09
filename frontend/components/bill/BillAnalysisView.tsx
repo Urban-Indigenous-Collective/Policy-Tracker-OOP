@@ -332,6 +332,8 @@ function billSearchableTexts(
   if (bill.billTextUrl?.trim()) texts.push("Open bill text");
   if (bill.optionalLink?.trim()) texts.push("Open link");
   if (bill.billOverviewUrl?.trim()) texts.push("View official overview");
+  if (bill.archivedUrl?.trim()) texts.push("View Internet Archive copy");
+  if (bill.originalFileUrl?.trim()) texts.push("Open original file");
   return texts.map((t) => t?.trim()).filter(Boolean) as string[];
 }
 
@@ -379,7 +381,9 @@ export function BillAnalysisView({ bill }: BillAnalysisViewProps) {
     categories.length > 0 ||
     Boolean(bill.billTextUrl?.trim()) ||
     Boolean(bill.optionalLink?.trim()) ||
-    Boolean(bill.billOverviewUrl?.trim());
+    Boolean(bill.billOverviewUrl?.trim()) ||
+    Boolean(bill.archivedUrl?.trim()) ||
+    Boolean(bill.originalFileUrl?.trim());
 
   const categoriesLabel =
     categories.length > 0 ? categories.join(", ") : undefined;
@@ -580,6 +584,37 @@ export function BillAnalysisView({ bill }: BillAnalysisViewProps) {
                   }
                   statusVariant={statusVariant}
                   linkType="bill_overview"
+                  stateCode={bill.state}
+                  billSlug={bill.slug}
+                />
+              </MetaRow>
+            ) : null}
+            {bill.archivedUrl?.trim() ? (
+              <MetaRow label="Archived copy">
+                <ExternalLink
+                  href={bill.archivedUrl.trim()}
+                  label={
+                    <HighlightSearchText
+                      text="View Internet Archive copy"
+                      query={searchQuery}
+                    />
+                  }
+                  statusVariant={statusVariant}
+                  linkType="archived_copy"
+                  stateCode={bill.state}
+                  billSlug={bill.slug}
+                />
+              </MetaRow>
+            ) : null}
+            {bill.originalFileUrl?.trim() ? (
+              <MetaRow label="Original file">
+                <ExternalLink
+                  href={bill.originalFileUrl.trim()}
+                  label={
+                    <HighlightSearchText text="Open original file" query={searchQuery} />
+                  }
+                  statusVariant={statusVariant}
+                  linkType="original_file"
                   stateCode={bill.state}
                   billSlug={bill.slug}
                 />
