@@ -145,7 +145,6 @@ _DUMMY_HASH = _hasher.hash("not-a-real-password-placeholder")
 
 
 def person_from_row(r: dict[str, Any]) -> Person:
-    owner = config.owner_email()
     water = r.get("water_on")
     return Person(
         id=int(r["id"]),
@@ -154,7 +153,7 @@ def person_from_row(r: dict[str, Any]) -> Person:
         role=r.get("role") or "reviewer",
         rule_manager=bool(r.get("rule_manager")),
         is_uic=bool(r.get("is_uic")),
-        is_owner=bool(owner) and r["email"] == owner,
+        is_owner=config.is_owner_email(r["email"]),
         status=r.get("status") or "invited",
         access_ends=r.get("access_ends"),
         water_on=None if water is None else bool(water),
@@ -197,7 +196,21 @@ def can_sign_in(r: dict[str, Any] | None) -> bool:
 
 
 def ensure_owner(conn: sqlite3.Connection) -> None:
-    """The owner (REVIEW_OWNER_EMAIL) is always listed, an admin and a rule manager."""
+    """The owner (REVIEW_OWNER_EMAIL) is always listed, an admin and a rule manager. Co-owners
+    (REVIEW_CO_OWNER_EMAILS) are always listed and admins; their rule-manager flag, which is what
+    sends rule-change emails, is left as it is."""
+    for co in sorted(config.co_owner_emails() - {config.owner_email()}):
+        existing = row(conn, "SELECT * FROM people WHERE email = ?", (co,))
+        if existing is None:
+            conn.execute(
+                "INSERT INTO people(email, role, rule_manager, is_uic, status, created_at) VALUES (?, 'admin', 0, ?, 'invited', ?)",
+                (co, 1 if co.endswith("@" + config.UIC_WORKSPACE_DOMAIN) else 0, iso()),
+            )
+        elif existing["role"] != "admin" or existing["status"] == "ended":
+            conn.execute(
+                "UPDATE people SET role = 'admin', status = CASE WHEN status = 'ended' THEN 'active' ELSE status END, ended_at = NULL WHERE id = ?",
+                (existing["id"],),
+            )
     owner = config.owner_email()
     if not owner:
         return

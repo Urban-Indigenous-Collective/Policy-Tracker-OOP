@@ -44,6 +44,19 @@ def owner_email() -> str:
     return (os.getenv("REVIEW_OWNER_EMAIL") or "").strip().lower()
 
 
+def co_owner_emails() -> frozenset[str]:
+    """REVIEW_CO_OWNER_EMAILS (comma-separated): owner powers (invite admins, appoint rule
+    managers, decide rule changes) without the owner's rule-change emails. They get those only
+    if someone also makes them a rule manager."""
+    raw = os.getenv("REVIEW_CO_OWNER_EMAILS") or ""
+    return frozenset(e.strip().lower() for e in raw.replace(";", ",").split(",") if e.strip())
+
+
+def is_owner_email(email: str) -> bool:
+    e = (email or "").strip().lower()
+    return bool(e) and (e == owner_email() or e in co_owner_emails())
+
+
 def jwt_secret() -> str:
     secret = (os.getenv("REVIEW_JWT_SECRET") or "").strip()
     if len(secret) < 32:

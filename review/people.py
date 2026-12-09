@@ -95,7 +95,8 @@ def listing(me: Person) -> dict[str, Any]:
                 "signsInWith": _signs_in_label(r),
                 "role": "owner" if p.is_owner else r["role"],
                 "automatic": bool(p.is_uic and not p.is_owner),
-                "ruleManager": p.is_rule_manager,
+                # The chip means "gets rule-change emails": co-owners can decide changes without it.
+                "ruleManager": bool(r["rule_manager"]) or r["email"] == config.owner_email(),
                 "status": r["status"],
                 "access": access,
                 "linkNote": link_note,

@@ -380,6 +380,29 @@ def test_rules_cover_every_question_and_prevention_has_no_somewhat():
     assert all(r["question"].endswith("?") for r in RULES.values())
 
 
+def test_co_owner_has_owner_powers_but_no_rule_change_emails(client, review_env, monkeypatch):
+    monkeypatch.setenv("REVIEW_CO_OWNER_EMAILS", "co@urbanindigenouscollective.org")
+    make_person("co@urbanindigenouscollective.org", role="admin", is_uic=True)
+    make_person("rm@example.com", name="Rae Moon", rule_manager=True)
+    make_person("maya@example.com", name="Maya Rivera")
+    co = client.application.test_client()
+    sign_in(co, "co@urbanindigenouscollective.org")
+    me = co.get("/api/review/me").get_json()["me"]
+    assert me["isOwner"] is True and me["isAdmin"] is True and me["isRuleManager"] is True
+    people = co.get("/api/review/people").get_json()
+    assert people["canAppointRuleManagers"] is True
+    row_ = next(p for p in people["people"] if p["email"] == "co@urbanindigenouscollective.org")
+    assert row_["role"] == "owner" and row_["ruleManager"] is False  # not on the email list
+    assert co.get("/api/review/proposals").status_code == 200  # can still decide changes
+
+    sign_in(client, "maya@example.com")
+    iid = "recFixtureAJR17:indigenous_representation"
+    client.post(f"/api/review/items/{iid}/open", headers=H)
+    r = client.post("/api/review/proposals", json={"itemId": iid, "line": "Somewhat", "text": "So is asking Tribes for recommendations.", "why": "x"}, headers=H)
+    assert r.status_code == 200
+    assert {m["to"] for m in review_env["sent"]} == {"rm@example.com"}  # the co-owner isn't emailed
+
+
 def test_proposal_emails_rule_managers_and_decision_emails_proposer(client, review_env):
     from review.rules import RULES
 
