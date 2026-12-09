@@ -65,8 +65,10 @@ export function StateDrawerBillIdStack({ billId, bill }: StateDrawerBillIdStackP
       >
         {billId}
       </span>
-      <div className="flex w-full min-w-0 max-w-full flex-col items-stretch gap-2">
-        <span className={`uic-drawer-bill-id block w-full min-w-0 ${idClass}`}>
+      <div className="flex w-full min-w-0 max-w-full flex-col items-stretch gap-2 max-sm:flex-row max-sm:items-center max-sm:gap-4">
+        <span
+          className={`uic-drawer-bill-id block w-full min-w-0 ${idClass} max-sm:w-auto max-sm:pe-0 max-sm:text-left max-sm:tracking-[0.2em] max-sm:[overflow-wrap:normal] max-sm:[word-break:normal]`}
+        >
           {billId}
         </span>
         <StateDrawerStatusPill bill={bill} />

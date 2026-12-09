@@ -14,7 +14,7 @@ export function StateDrawerStatusPill({ bill }: StateDrawerStatusPillProps) {
 
   return (
     <span
-      className={`uic-drawer-status-pill flex w-full min-w-0 max-w-full items-center justify-center rounded-[30px] border bg-transparent text-center font-sans font-semibold uppercase tracking-label ${billStatusPillClass[variant]}`}
+      className={`uic-drawer-status-pill flex w-full min-w-0 max-w-full max-sm:w-drawer-status-pill max-sm:shrink-0 items-center justify-center rounded-[30px] border bg-transparent text-center font-sans font-semibold uppercase tracking-label ${billStatusPillClass[variant]}`}
     >
       {label}
     </span>

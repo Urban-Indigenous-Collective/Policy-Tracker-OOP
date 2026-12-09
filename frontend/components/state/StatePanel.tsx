@@ -179,6 +179,11 @@ export function StatePanel({
     if (!row || !policies) return;
 
     const measure = () => {
+      // Phones right-align FILTER + bell with a fixed gap (max-sm:gap-3).
+      if (window.matchMedia("(max-width: 39.999rem)").matches) {
+        setMetaControlGapPx(null);
+        return;
+      }
       const raw = getComputedStyle(row)
         .getPropertyValue("--spacing-drawer-filter-from-content")
         .trim();
@@ -225,12 +230,12 @@ export function StatePanel({
     >
       <div className="min-h-0 flex-1 overflow-x-visible overflow-y-auto overscroll-contain">
         <DrawerTopBorder />
-        <div className="relative px-drawer-x pt-drawer-header-pt pb-8">
+        <div className="relative px-drawer-x pt-drawer-header-pt pb-8 max-sm:px-6 max-sm:pt-10">
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="absolute top-drawer-header-pt right-drawer-x flex size-drawer-dismiss cursor-pointer items-center justify-center outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-accent"
+            className="absolute top-drawer-header-pt right-drawer-x max-sm:top-10 max-sm:right-6 flex size-drawer-dismiss cursor-pointer items-center justify-center outline-none hover:opacity-80 focus-visible:ring-2 focus-visible:ring-accent"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -247,7 +252,7 @@ export function StatePanel({
           <h2
             ref={titleRef}
             id={titleId}
-            className={`uic-drawer-state-title text-drawer-state-title font-mono font-bold leading-drawer-state-title mt-drawer-title-mt ${titleColorClass}`}
+            className={`uic-drawer-state-title text-drawer-state-title font-mono font-bold leading-drawer-state-title mt-drawer-title-mt max-sm:mt-12 ${titleColorClass}`}
           >
             {name}
           </h2>
@@ -265,7 +270,7 @@ export function StatePanel({
             </p>
             {hasPolicies ? (
               <div
-                className="absolute top-0 left-drawer-filter-from-content flex items-center"
+                className="absolute top-0 left-drawer-filter-from-content flex items-center max-sm:left-auto max-sm:right-0 max-sm:gap-3"
                 style={
                   subscribeEnabled && effectiveMetaControlGapPx != null
                     ? { gap: `${effectiveMetaControlGapPx}px` }
@@ -314,10 +319,17 @@ export function StatePanel({
               id={searchId}
               value={searchQuery}
               onChange={setSearchQuery}
+              className="max-sm:mt-8"
             />
           ) : null}
 
-          <div className={hasPolicies ? "mt-drawer-list-mt" : "mt-drawer-search-mt"}>
+          <div
+            className={
+              hasPolicies
+                ? "mt-drawer-list-mt max-sm:mt-8"
+                : "mt-drawer-search-mt max-sm:mt-8"
+            }
+          >
             {isLoading && !data ? (
               <p className="uic-drawer-bill-body-regular text-muted" aria-live="polite">
                 Loading policies…

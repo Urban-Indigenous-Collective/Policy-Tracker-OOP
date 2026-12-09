@@ -20,7 +20,7 @@ const sessionStatusClass: Record<ReturnType<typeof billStatusVariant>, string> =
 };
 
 const rowClassName =
-  "group grid w-drawer-bill-row min-w-0 max-w-full grid-cols-[minmax(0,var(--width-drawer-bill-col-id))_minmax(0,var(--width-drawer-bill-col-title))] gap-x-drawer-bill-col-gap text-left outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+  "group grid w-drawer-bill-row min-w-0 max-w-full grid-cols-[minmax(0,var(--width-drawer-bill-col-id))_minmax(0,var(--width-drawer-bill-col-title))] gap-x-drawer-bill-col-gap max-sm:grid-cols-1 max-sm:gap-y-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 type StateDrawerBillRowProps = {
   stateCode: string;
@@ -44,7 +44,7 @@ export function StateDrawerBillRow({ stateCode, bill }: StateDrawerBillRowProps)
       <div className="col-start-1 flex min-w-0 max-w-full items-start overflow-visible">
         <StateDrawerBillIdStack billId={billId} bill={bill} />
       </div>
-      <div className="col-start-2 w-[var(--width-drawer-bill-col-title)] min-w-0">
+      <div className="col-start-2 w-[var(--width-drawer-bill-col-title)] min-w-0 max-sm:col-start-1 max-sm:w-auto">
         {session ? (
           <p className={`uic-drawer-bill-session ${sessionStatusClass[billStatusVariant(bill)]}`}>
             {session}
