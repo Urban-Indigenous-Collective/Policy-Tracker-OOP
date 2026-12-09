@@ -428,15 +428,20 @@
     );
   }
 
+  /*
+   * One line, never wraps. Names that would overflow the drawer column are
+   * shrunk just enough to fit by useFitOneLine (StatePanel); the rest keep the
+   * full size. Tracking is in em so it shrinks with the font:
+   * 0.362em = the 12.3px design tracking at 34px.
+   */
   .uic-drawer-state-title {
     font-family: var(--font-mono);
     font-size: var(--text-drawer-state-title);
     font-weight: var(--font-weight-bold);
-    letter-spacing: var(--tracking-drawer-state-title);
+    letter-spacing: 0.362em;
     line-height: var(--leading-drawer-state-title);
     text-transform: uppercase;
-    overflow-wrap: anywhere;
-    hyphens: auto;
+    white-space: nowrap;
   }
 
   .uic-drawer-policies-count {

@@ -36,6 +36,7 @@ import { stateCategoryTitleClass } from "@/lib/map/state-category-title-class";
 import { NATIONAL_STATE_CODE } from "@/lib/api/state-code";
 import { STATE_NAMES } from "@/lib/map/state-codes";
 import { drawerSlideStyle } from "@/lib/state/drawer-motion";
+import { useFitOneLine } from "@/lib/state/use-fit-one-line";
 
 type StatePanelProps = {
   stateCode: string;
@@ -65,6 +66,7 @@ export function StatePanel({
   const panelRef = useRef<HTMLElement>(null);
   const metaRowRef = useRef<HTMLDivElement>(null);
   const policiesCountRef = useRef<HTMLParagraphElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [evalFilters, setEvalFilters] = useState<DrawerFilterKey[]>([]);
   const [topicFilters, setTopicFilters] = useState<DrawerTopicFilterKey[]>([]);
@@ -147,6 +149,7 @@ export function StatePanel({
     stateCode === NATIONAL_STATE_CODE
       ? "NATIONAL"
       : (STATE_NAMES[stateCode] ?? stateCode).toUpperCase();
+  useFitOneLine(titleRef, name);
   const allBills = useMemo(
     () => filterBillsForMapLayer(data?.bills ?? [], mapLayerMode),
     [data?.bills, mapLayerMode],
@@ -242,8 +245,9 @@ export function StatePanel({
 
           <div className="flex w-full max-w-drawer-content flex-col">
           <h2
+            ref={titleRef}
             id={titleId}
-            className={`uic-drawer-state-title text-drawer-state-title font-mono font-bold leading-drawer-state-title mt-drawer-title-mt max-w-[calc(100%-2.75rem)] pr-10 ${titleColorClass}`}
+            className={`uic-drawer-state-title text-drawer-state-title font-mono font-bold leading-drawer-state-title mt-drawer-title-mt ${titleColorClass}`}
           >
             {name}
           </h2>
