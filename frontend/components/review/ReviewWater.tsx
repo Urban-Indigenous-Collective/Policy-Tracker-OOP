@@ -77,7 +77,8 @@ export function ReviewWater({ level, strength, on, variant = "page", className }
       // Measure the level against the part of the layer the content covers: a page shorter
       // than the window clips the layer, so a level taken from the full window would hide
       // the water. The content's height doesn't change on scroll, so the line holds still.
-      const visible = wrap && wrapH ? Math.min(h, wrapH) : h;
+      const layerH = wrap ? Math.max(1, h - reviewWater.overhangPx) : h;
+      const visible = wrap && wrapH ? Math.min(layerH, wrapH) : layerH;
       const s = reviewWater.strength[strengthRef.current];
       const amp = Math.min(s.ampOfHeight * h, s.ampMaxPx) * s.ampScale;
       const refW = strengthRef.current === "mobile" ? reviewWater.referenceWidthMobilePx : reviewWater.referenceWidthPx;
@@ -162,9 +163,35 @@ export function WaterSection({
   children: React.ReactNode;
   className?: string;
 }) {
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const layerRef = useRef<HTMLDivElement | null>(null);
+  // Scroll range for the layer's scroll timeline (review.css): from where the section's top
+  // reaches the window's top until the layer's bottom meets the section's bottom.
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const layer = layerRef.current;
+    if (!wrap || !layer) return;
+    const measure = () => {
+      const start = Math.round(wrap.getBoundingClientRect().top + window.scrollY);
+      const travel = Math.max(0, wrap.clientHeight - layer.offsetHeight);
+      layer.style.setProperty("--uic-water-start", `${start}px`);
+      layer.style.setProperty("--uic-water-end", `${start + Math.max(travel, 1)}px`);
+      layer.style.setProperty("--uic-water-travel", `${travel}px`);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(wrap);
+    ro.observe(layer);
+    ro.observe(document.body);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
   return (
-    <div className={`uic-review-water-wrap ${className ?? ""}`}>
-      <div className="uic-review-water-layer" aria-hidden="true">
+    <div ref={wrapRef} className={`uic-review-water-wrap ${className ?? ""}`}>
+      <div ref={layerRef} className="uic-review-water-layer" aria-hidden="true">
         <ReviewWater level={level} strength={strength} on={on} />
       </div>
       <div className="uic-review-water-fade" aria-hidden="true" />

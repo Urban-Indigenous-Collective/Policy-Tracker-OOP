@@ -65,7 +65,8 @@ def token_from(sent):
 # --- auth -----------------------------------------------------------------------------
 
 
-def test_password_sign_in_sets_httponly_cookies_and_me_works(client):
+def test_password_sign_in_sets_httponly_cookies_and_me_works(client, monkeypatch):
+    monkeypatch.setenv("REVIEW_PUBLIC_ORIGIN", "https://policy.example.org")  # Secure cookies on https
     make_person("maya@example.com", name="Maya Rivera")
     resp = sign_in(client, "maya@example.com")
     assert resp.status_code == 200
@@ -695,3 +696,13 @@ def test_runner_endpoints_need_the_token_and_claude_primary(client, live_claude,
     a = _disagree(client)
     assert client.get("/api/review/runner/next", headers=RUNNER).status_code == 204  # Qwen only
     assert len(live_claude) == 1 and a["offline"] is False
+
+
+def test_session_cookies_skip_secure_on_plain_http_dev(client, monkeypatch):
+    """Safari drops Secure cookies on http://localhost, so plain-http dev sends them without it."""
+    monkeypatch.setenv("REVIEW_PUBLIC_ORIGIN", "http://localhost:3000")
+    make_person("maya@example.com")
+    r = sign_in(client, "maya@example.com")
+    cookies = r.headers.getlist("Set-Cookie")
+    at = next(c for c in cookies if c.startswith("uic_review_at="))
+    assert "HttpOnly" in at and "SameSite=Strict" in at and "Secure" not in at

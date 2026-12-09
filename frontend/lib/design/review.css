@@ -9,6 +9,16 @@
 @layer utilities {
   /* Links and buttons: review pages use the accent, sign-in screens the mint. Zero specificity and
      first in the file, so every component class below (buttons drawn as links) overrides them. */
+  /* iOS Safari zooms the page in when a field under 16px takes focus, and the zoom stays after
+     the form is gone (it carried a 1.07x zoom from the sign-in form into /review). Touch screens
+     get 16px fields. Not :where(), and !important, so it also beats the smaller !text-* sizes
+     the mobile bill puts on its reply fields. */
+  @media (pointer: coarse) {
+    .uic-review-root :is(input, textarea, select) {
+      font-size: max(1rem, 16px) !important;
+    }
+  }
+
   :where(.uic-review-root a) {
     color: var(--color-accent);
   }
@@ -111,17 +121,38 @@
     overflow: clip;
   }
 
-  /* Large viewport (lvh): on iOS the layer runs under Safari's floating address bar. Its own
-     compositing layer, so Safari moves it with the scroll instead of repainting it. */
+  /* Pinned to the window, taller than the large viewport (lvh) by --size-review-water-overhang:
+     when iOS Safari shrinks its bar on scroll, the screen shows more than lvh, and the water has
+     to cover it (the level is still measured without the overhang). Its own compositing layer,
+     so the browser moves it with the scroll instead of repainting it. Sticky is the fallback. */
   :where(.uic-review-water-layer) {
     position: sticky;
     top: 0;
-    height: 100vh;
-    height: 100lvh;
-    margin-bottom: -100vh;
-    margin-bottom: -100lvh;
+    height: calc(100vh + var(--size-review-water-overhang));
+    height: calc(100lvh + var(--size-review-water-overhang));
+    margin-bottom: calc(-100vh - var(--size-review-water-overhang));
+    margin-bottom: calc(-100lvh - var(--size-review-water-overhang));
     pointer-events: none;
     will-change: transform;
+  }
+
+  /* iOS 26 Safari draws ordinary page content behind its floating toolbar but clips anything
+     pinned to the window (fixed or sticky) at the layout viewport, ~100px above the screen's
+     bottom. So where scroll-driven animations exist, the layer is ordinary content, absolutely
+     placed at the top of the section, and a scroll timeline slides it down by exactly the scroll
+     distance between --uic-water-start and --uic-water-end (set by WaterSection), which keeps it
+     on the window like sticky does. Safari 26.3+ runs these off the main thread, in step with the
+     scroll. */
+  @supports (animation-timeline: scroll()) {
+    :where(.uic-review-water-layer) {
+      position: absolute;
+      left: 0;
+      right: 0;
+      margin-bottom: 0;
+      animation: uic-review-water-follow linear both;
+      animation-timeline: scroll(root block);
+      animation-range: var(--uic-water-start, 0px) var(--uic-water-end, 1px);
+    }
   }
 
   :where(.uic-review-water-content) {
@@ -469,5 +500,14 @@
     :where(.uic-review-fill)::before {
       animation: none;
     }
+  }
+}
+
+@keyframes uic-review-water-follow {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(var(--uic-water-travel, 0px));
   }
 }

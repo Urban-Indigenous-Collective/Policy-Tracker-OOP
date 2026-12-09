@@ -104,6 +104,8 @@ export const reviewWater = {
   /** Share of the remaining gap to the target level closed each frame. */
   levelEasePerFrame: 0.025,
   maxDevicePixelRatio: 2,
+  /** px the water layer runs past the large viewport (--size-review-water-overhang, 6rem); the level ignores it. */
+  overhangPx: 96,
   /** Sample every max(2, floor(width / samplesPerWidth)) px along the surface. */
   samplesPerWidth: 220,
   signInBackground: "#050b10",

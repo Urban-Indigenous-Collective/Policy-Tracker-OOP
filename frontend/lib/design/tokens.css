@@ -357,6 +357,8 @@
   --spacing-review-card-pad-mobile: 1.75rem;
   --spacing-review-mobile-x: 1.25rem;
   --height-review-water-fade: 11.25rem;
+  /* Water layer runs this far past the large viewport (iOS Safari's shrunk bar shows ~60px more) */
+  --size-review-water-overhang: 6rem;
 
   /* Type. Labels reuse --text-label-xs (12px) + --tracking-label (3px); 11px on mobile. */
   --text-review-label-mobile: 0.6875rem;

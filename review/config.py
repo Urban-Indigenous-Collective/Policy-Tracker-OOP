@@ -72,8 +72,10 @@ def google_redirect_uri() -> str:
 
 
 def cookie_secure() -> bool:
-    # Browsers accept Secure cookies on http://localhost, so this stays on in dev too.
-    return _flag("REVIEW_COOKIE_SECURE", "true")
+    # Secure whenever the site is served over https. Chrome accepts Secure cookies on
+    # http://localhost but Safari drops them, so plain-http dev (the iOS Simulator) needs them off.
+    default = "false" if public_origin().startswith("http://") else "true"
+    return _flag("REVIEW_COOKIE_SECURE", default)
 
 
 def session_days() -> int:

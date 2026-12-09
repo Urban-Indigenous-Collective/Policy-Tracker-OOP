@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { ReviewWater } from "@/components/review/ReviewWater";
 import { reviewWater } from "@/lib/design/tokens";
@@ -13,23 +13,46 @@ export function SignInFrame({ children }: { children: React.ReactNode }) {
   // iOS 26 Safari fills the strip under the home indicator, the fade behind its floating bar
   // and the status-bar strip with the body's background colour (not page content). Use the deep
   // water's colour while sign-in is open, so the water fades into it instead of into black.
-  // The page is exactly one screen tall, but iOS still lets it be pulled and spring back, which
-  // slides the water up and shows empty page below it; switch that bounce off too.
+  // iOS 26 Safari (checked in the 26.5 simulator):
+  // - it draws ordinary page content behind its floating bar, but clips fixed elements above it
+  //   and paints the bars opaque from a fixed element touching an edge, so the water is page
+  //   content, not position: fixed;
+  // - the strips it keeps (status bar, home indicator) take the body's background colour, so
+  //   that's the deep water's colour while sign-in is open;
+  // - the page runs the large viewport (lvh) to reach behind the bar, which makes it ~40pt taller
+  //   than the visible area. A scroll would shrink the bar and uncover the screen below the page,
+  //   so while the content fits, the drag is blocked (the documented app-shell approach; iOS
+  //   ignores overflow: hidden on body for touch scrolling).
+  const shellRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
-    const html = document.documentElement;
     const body = document.body;
-    const before = [body.style.backgroundColor, html.style.overscrollBehavior, body.style.overscrollBehavior];
+    const html = document.documentElement;
+    const before = [body.style.backgroundColor, html.style.overscrollBehavior];
     body.style.backgroundColor = "var(--color-review-signin-edge)";
     html.style.overscrollBehavior = "none";
-    body.style.overscrollBehavior = "none";
+    const content = shellRef.current;
+    let fits = true;
+    const measure = () => {
+      fits = !content || content.getBoundingClientRect().height <= window.innerHeight + 1;
+      if (fits && window.scrollY) window.scrollTo(0, 0);
+    };
+    // One-finger drags only: a pinch has to stay free, for zooming in to read and back out.
+    const block = (e: TouchEvent) => {
+      if (fits && e.touches.length === 1 && e.cancelable) e.preventDefault();
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    if (content) ro.observe(content);
+    window.addEventListener("resize", measure);
+    document.addEventListener("touchmove", block, { passive: false });
     return () => {
-      [body.style.backgroundColor, html.style.overscrollBehavior, body.style.overscrollBehavior] = before;
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+      document.removeEventListener("touchmove", block);
+      [body.style.backgroundColor, html.style.overscrollBehavior] = before;
     };
   }, []);
   return (
-    // iOS 26 Safari only draws normal page content behind its floating address bar (fixed
-    // elements stop at its edge). So the page runs the large viewport (lvh) with the water as
-    // ordinary content, and the card is centred in the visible part (dvh) above the bar.
     <div className="uic-review-root uic-review-signin relative flex min-h-lvh flex-1 flex-col overflow-clip bg-review-sky text-foreground">
       {/* Design layers: a still gradient of the water, the moving water, then a 24% black veil. */}
       <div className="uic-review-signin-sky pointer-events-none absolute inset-0" aria-hidden="true" />
@@ -37,7 +60,7 @@ export function SignInFrame({ children }: { children: React.ReactNode }) {
         <ReviewWater level={reviewWater.level.signIn} strength="full" on variant="signIn" />
       </div>
       <div className="pointer-events-none absolute inset-0 bg-[rgb(0_0_0/0.24)]" aria-hidden="true" />
-      <div className="relative z-[2] flex min-h-dvh flex-col">
+      <div ref={shellRef} className="relative z-[2] flex min-h-dvh flex-col pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] pt-[env(safe-area-inset-top)]">
         <div className="h-[3px] bg-accent" aria-hidden="true" />
         <header className="flex items-center px-5 py-3 lg:justify-between lg:px-20 lg:py-[26px]">
           <span className="hidden text-label-xs font-bold tracking-label lg:inline">MMIP POLICY TRACKER</span>
