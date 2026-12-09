@@ -55,7 +55,8 @@ PERQ_QUESTION = {
     "centering_indigenous_voices": "Centering Indigenous voices?",
     "survivor_relative_input": "Survivor / relative input?",
 }
-PERQ_CHOICES = {"mechanisms": "Yes | No", "prevention_efforts": "Yes | No"}
+# Mechanisms gained a Somewhat tier (data collected but not shared) on 2026-12-08.
+PERQ_CHOICES = {"prevention_efforts": "Yes | No"}
 # Code hints: keyword scan hits the model must check (they may be whereas or deleted text).
 PERQ_HINT = {
     "indigenous_representation": r"(member|representative|appoint|seat|director|serve on)[^.;]{0,160}(tribal|tribe|indigenous|native|indian|pueblo|nation)|(tribal|tribe|indigenous|native|indian|pueblo)[^.;]{0,160}(member|representative|appoint|seat)",

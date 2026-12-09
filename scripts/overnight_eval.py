@@ -436,6 +436,135 @@ def cmd_perq(args) -> int:
     return 0
 
 
+# --- explanation pass (answers locked) ---------------------------------------------
+
+
+def _url_of(fields: dict) -> str:
+    for name in ("Bill Overview (Link)", "Bill Overview", "Bill Text"):
+        value = fields.get(name)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _norm_url(url: str) -> str:
+    import re as _re
+
+    return _re.sub(r"^https?://(www\.)?", "", (url or "").strip().split("#")[0].rstrip("/").lower())
+
+
+def cmd_prepare_live(args) -> int:
+    """items.json for every live (Main v3) record, with its published answers locked in
+    ``final``. Reads the run's snapshot.json (take one with the snapshot stage first)."""
+    rd = run_dir(args)
+    snapshot = _read_json(rd / "snapshot.json") or {}
+    items = []
+    for r in snapshot.get("live") or []:
+        f = r.get("fields") or {}
+        final = {q: f.get(col) for q, col in ep.EVAL_FIELDS.items()}
+        current = {q: f.get(col[:-1]) for q, col in ep.EVAL_FIELDS.items()}
+        items.append({"record_id": r["id"], "table": "Live", "role": "live", "url": _url_of(f),
+                      "state": f.get("State") or "", "title": f.get("Name") or "",
+                      "final": final, "current": current,
+                      "sponsors": str(f.get("Indigenous Sponsorship") or "")})
+    (rd / "items.json").write_text(json.dumps(items, ensure_ascii=False, indent=1))
+    logger.info("prepare-live: %d live records", len(items))
+    return 0
+
+
+def cmd_texts(args) -> int:
+    """Fill texts/<record>.json without fetching anything: copy the text an earlier run saved
+    for the same record or URL (EXPLAIN_TEXT_RUNS, comma-separated run names), else use the
+    document text cache with no related context. Records with neither are listed."""
+    from document_text_store import get_document_text_store
+
+    rd = run_dir(args)
+    (rd / "texts").mkdir(exist_ok=True)
+    items = json.loads((rd / "items.json").read_text())
+    by_id: dict[str, Path] = {}
+    by_url: dict[str, Path] = {}
+    for name in [n.strip() for n in os.getenv("EXPLAIN_TEXT_RUNS", "").split(",") if n.strip()]:
+        src = Path(args.out) / f"run-{name}"
+        for item in json.loads((src / "items.json").read_text()) if (src / "items.json").exists() else []:
+            p = src / "texts" / f"{item['record_id']}.json"
+            if p.exists():
+                by_id.setdefault(item["record_id"], p)
+                by_url.setdefault(_norm_url(item.get("url") or ""), p)
+    store = get_document_text_store()
+    copied = cached = missing = 0
+    for item in items:
+        out = rd / "texts" / f"{item['record_id']}.json"
+        if out.exists():
+            continue
+        p = by_id.get(item["record_id"]) or by_url.get(_norm_url(item.get("url") or ""))
+        if p:
+            out.write_text(p.read_text())
+            copied += 1
+            continue
+        saved = store.get_usable(item["url"]) if (store and item.get("url")) else None
+        if saved and saved.get("decoded_text"):
+            out.write_text(json.dumps({"primary": saved["decoded_text"], "related": "", "related_missing": True}, ensure_ascii=False))
+            cached += 1
+        else:
+            missing += 1
+            logger.warning("no saved text for %s %s", item["record_id"], item.get("url"))
+    logger.info("texts: %d copied from earlier runs, %d from the text cache, %d missing", copied, cached, missing)
+    return 0
+
+
+def cmd_explain(args) -> int:
+    """Rewrite the six explanations per record in the house style, answers locked (from each
+    item's ``final``). One call per record, one retry with the problems listed. Resumable;
+    writes explanations.jsonl. Nothing is written to Airtable."""
+    import explanation_pass as xp
+    from llm.openai_compat import OpenAICompatProvider
+
+    rd = run_dir(args)
+    out = rd / "explanations.jsonl"
+    done = {r["record_id"] for r in ep.read_jsonl(out) if r.get("status") in ("ok", "needs_review")}
+    items = [i for i in json.loads((rd / "items.json").read_text()) if i.get("final") and i["record_id"] not in done]
+    if args.limit:
+        items = items[: args.limit]
+    provider = OpenAICompatProvider(base_url=args.base_url, model=args.model_name)
+    for n, item in enumerate(items, 1):
+        rid = item["record_id"]
+        started = time.monotonic()
+        row: dict = {"record_id": rid, "role": item.get("role"), "model": args.model_name}
+        try:
+            tp = rd / "texts" / f"{rid}.json"
+            if not tp.exists():
+                raise FileNotFoundError("no saved text for this record")
+            texts = json.loads(tp.read_text())
+            primary, related = texts.get("primary") or "", texts.get("related") or ""
+            source = f"{primary}\n{related}"
+            answers = {q: ep.normalize_answer(item["final"].get(q)) or item["final"].get(q) for q in xp.FIELDS}
+            feedback = ""
+            for attempt in (1, 2):
+                user, cut = xp.build_user(primary=primary, related=related, answers=answers,
+                                          sponsors=item.get("sponsors") or "", title=item.get("title") or "",
+                                          current=item.get("current"), feedback=feedback)
+                parsed = xp.parse(_complete(provider, xp.EXPLAIN_SYSTEM, user, xp.schema()), answers, source)
+                bad = {q: e["problems"] for q, e in parsed.items() if e["problems"]}
+                if not bad:
+                    break
+                feedback = "\n".join(f"- {q}: " + "; ".join(p) for q, p in bad.items())
+            row.update(explanations=parsed, attempts=attempt, truncated=cut,
+                       related_missing=bool(texts.get("related_missing")))
+            flagged = [q for q, e in parsed.items() if e["problems"] or not e["supported"]]
+            row["flagged"] = flagged
+            row["status"] = "needs_review" if flagged else "ok"
+        except Exception as exc:  # noqa: BLE001
+            row.update(status="error", error=f"{type(exc).__name__}: {exc}"[:2000])
+        row["seconds"] = round(time.monotonic() - started, 1)
+        ep.append_jsonl(out, row)
+        logger.info("[explain %d/%d] %s %s %.0fs", n, len(items), rid, row["status"], row["seconds"])
+    rows = list(ep.latest_by_record(ep.read_jsonl(out)).values())
+    repeats = xp.repeated_closings(rows)
+    (rd / "explanation_repeats.json").write_text(json.dumps(repeats, ensure_ascii=False, indent=1))
+    logger.info("explain: %d records; %d closing sentences reused across records", len(rows), len(repeats))
+    return 0
+
+
 # --- report ---------------------------------------------------------------------
 
 
@@ -536,7 +665,7 @@ def _human_edits(rd: Path, items: dict) -> dict[str, bool | None]:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "merge-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "perq", "report"])
+    parser.add_argument("stage", choices=["snapshot", "prepare-gold", "merge-gold", "prepare-review", "review-sheet", "reanalyze", "score", "second-look", "perq", "report", "prepare-live", "texts", "explain"])
     parser.add_argument("--from-run", default="")
     parser.add_argument("--out", default=str(ROOT / "data" / "eval"))
     parser.add_argument("--run-date", default=date.today().isoformat())
@@ -554,7 +683,7 @@ def main() -> int:
     load_dotenv(ROOT / ".env")
     block_airtable_writes()
     sys.path.insert(0, str(ROOT / "scripts"))
-    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "merge-gold": cmd_merge_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "perq": cmd_perq, "report": cmd_report}[
+    return {"snapshot": cmd_snapshot, "prepare-gold": cmd_prepare_gold, "merge-gold": cmd_merge_gold, "prepare-review": cmd_prepare_review, "review-sheet": cmd_review_sheet, "reanalyze": cmd_reanalyze, "score": cmd_score, "second-look": cmd_second_look, "perq": cmd_perq, "report": cmd_report, "prepare-live": cmd_prepare_live, "texts": cmd_texts, "explain": cmd_explain}[
         args.stage
     ](args)
 

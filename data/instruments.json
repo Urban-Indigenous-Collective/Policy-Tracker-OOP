@@ -563,7 +563,7 @@
     ],
     "source_url": "https://www.nmlegis.gov/Sessions/24%20Regular/final/SJM002.PDF",
     "confirmed": true,
-    "reviewer_note": "Corrected and confirmed by UIC from docs/instrument_registry_corrected.csv (Dec. 2026). Requirement quotes below are still unverified and are not used. Membership wording and in-state task force names added 2026-12-05 from the adopted PDF; awaiting UIC check.",
+    "reviewer_note": "Corrected and confirmed by UIC from docs/instrument_registry_corrected.csv (Dec. 2026). Requirement quotes below are still unverified and are not used. Membership wording and in-state task force names added 2026-12-05 from the adopted PDF; awaiting UIC check. Prevention (UIC, 2026-12-08): the memorial charges the task force to update the 2022 State Response Plan, which the memorial says was built to address 'systemic changes that support prevention'; the prevention aim is implied through the plan, so say so in the explanation.",
     "kind": "memorial",
     "gold_refs": [
       "24a",
@@ -578,6 +578,14 @@
       "https://nmdoj.gov/wp-content/uploads/Annual-TF-Report_12_8_25_number-correct-full.pdf#page=5"
     ],
     "text_excerpts": [
+      {
+        "quote": "WHEREAS, the 2021 task force was created to develop a state response plan addressing systemic changes that support prevention, reporting and investigation of incidents of missing and murdered indigenous women and relatives;",
+        "url": "https://www.nmlegis.gov/Sessions/24%20Regular/final/SJM002.PDF"
+      },
+      {
+        "quote": "BE IT FURTHER RESOLVED that the task force be created to update the 2022 state response plan and provide ongoing legislative recommendations on how to address the missing and murdered indigenous women and relatives crisis in New Mexico;",
+        "url": "https://www.nmlegis.gov/Sessions/24%20Regular/final/SJM002.PDF"
+      },
       {
         "quote": "BE IT FURTHER RESOLVED that the task force consist of no more than forty members appointed by the attorney general, with the attorney general or the attorney general's designee serving as the chair; and BE IT FURTHER RESOLVED that the task force membership include the following: A. no more than ten representatives from the department of public safety, including the department's missing persons clearinghouse; the children, youth and families department; the office of the attorney general; the United States bureau of Indian affairs; the United States bureau of Indian affairs' office of justice services; the New Mexico sheriffs' association; and the municipal police departments of the cities of Albuquerque, Gallup, Farmington and Santa Fe; B. two legislators, including one senator and one representative nominated by the majority floor leaders of the house of representatives and senate and who serve on any of the following legislative interim committees: the committee that studies courts, corrections and justice, the committee that studies Indian affairs and the legislative health and human services committee; C. no more than three pueblo representatives from a northern pueblo, a southern pueblo and the all pueblo council of governors; D. no more than two representatives from the Jicarilla Apache Nation; E. no more than two representatives from the Mescalero Apache Tribe; F. no more than three representatives from the Navajo Nation office of the president and vice president, the Navajo Nation council or representatives of Navajo Nation chapter houses; G. no more than five representatives from an urban Indian center; a local nongovernmental organization that provides counseling services to indigenous people who have been victims of violence; a statewide or local nongovernmental organization that provides legal services to indigenous women and girls who have been victims of violence; a local nongovernmental organization that provides direct services to homeless individuals; or a local nongovernmental organization that provides direct services to survivors of sex trafficking; H. no more than four representatives from other nonprofit organizations not mentioned in Subsection G of this resolving clause; I. no more than five representatives who are indigenous survivors of violence or family members of an indigenous relative who has been a victim of violence; members of the lesbian, gay, bisexual, transgender, questioning and two-spirit plus community; and indigenous youth; and J. no more than four representatives who have experience working as a tribal prosecutor, a tribal criminal investigator, a tribal emergency dispatcher, a tribal police chief or a tribal social worker or program director; and",
         "url": "https://www.nmlegis.gov/Sessions/24%20Regular/final/SJM002.PDF"

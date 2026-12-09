@@ -186,7 +186,7 @@ def test_perq_prompt_never_shows_a_document_its_own_example(tmp_path, monkeypatc
     examples = rv.load_examples()
     user, cut = rv.build_perq_user("mechanisms", "recSelf", "The task force shall report to the legislature.", "", "", examples)
     assert "shall submit a report" in user and "own quote" not in user
-    assert user.startswith("Primary document:") and "Answer with exactly one of: Yes | No." in user and cut is False
+    assert user.startswith("Primary document:") and "Answer with exactly one of: Yes | No | Somewhat." in user and cut is False
     parsed = rv.parse_perq({"answer": "yes", "phrases": ["shall report to the legislature", "invented phrase"]}, "The task force shall report to the legislature.")
     assert parsed["answer"] == "Yes" and parsed["quotes"] == ["shall report to the legislature"]
     monkeypatch.delenv("PERQ_EXAMPLES_PATH")
