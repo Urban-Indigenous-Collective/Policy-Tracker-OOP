@@ -38,6 +38,7 @@ VOLUME=policy-tracker_discovery_data
 VOLDIR="$(docker volume inspect -f '{{.Mountpoint}}' "$VOLUME")"
 MARKER="$VOLDIR/llm_maintenance.json"
 RESULTS="$VOLDIR/nightly_vote_results.json"
+[ "${NIGHTLY_VOTE_DRY_RUN:-0}" = 1 ] && RESULTS="$BASE/nightly_vote/dry-run-results-$(date +%F-%H%M).json"
 PERQ_EXAMPLES="${PERQ_EXAMPLES:-$BASE/perq_examples_dev_v2.json}"
 QWEN_UNIT=qwen36-llama-server.service
 GEMMA_UNIT=gemma4-llama-server.service
@@ -45,6 +46,10 @@ GEMMA_UNIT=gemma4-llama-server.service
 DEADLINE="${NIGHTLY_VOTE_DEADLINE:-07:05}"
 NIGHTLY_WAIT_UNTIL="${NIGHTLY_VOTE_WAIT_UNTIL:-05:30}"
 SWAPPED=0
+# NIGHTLY_VOTE_DRY_RUN=1: plan, vote and report as usual, but write nothing to Airtable and leave the
+# digest's results file alone (the would-be results go to the run directory). For the first run by hand.
+DRY="${NIGHTLY_VOTE_DRY_RUN:-0}"
+APPLY=--apply; [ "$DRY" = 1 ] && APPLY=""
 # Server-side settings (not in the repo): NIGHTLY_VOTE_REUSE=finished votes to place documents from,
 # as the containers see them, comma-separated: /app/reuse/run-<run>/release-<run>.json ($BASE/data_eval).
 [ -f "$BASE/nightly_vote.conf" ] && . "$BASE/nightly_vote.conf"
@@ -107,6 +112,7 @@ trap 'exit 143' TERM INT
 
 log "=== nightly vote $RUN ==="
 
+log "dry run: $DRY"
 # 1. Leave the model alone while anything else uses it.
 if docker ps --format '{{.Names}}' | grep -q '^pt-eval-' || pgrep -f '/opt/policy-tracker-eval/[A-Za-z0-9_]+_run\.sh|overnight_eval\.sh' >/dev/null; then
   write_skip "an answer-key or eval run was using the model"; exit 0
@@ -144,7 +150,7 @@ if [ "$NS" != 0 ]; then
   run texts python scripts/overnight_eval.py texts --run-date "$CRUN" --out /app/data/eval; log "texts exit $?"
   run explain python scripts/overnight_eval.py explain --base-url http://host.docker.internal:8080/v1 \
     --model-name Qwen3.6-27B-Q8_0.gguf --run-date "$CRUN" --out /app/data/eval; log "explain exit $?"
-  run close python scripts/close_review_loop.py --run-dir "/app/data/eval/run-$CRUN" --apply \
+  run close python scripts/close_review_loop.py --run-dir "/app/data/eval/run-$CRUN" $APPLY \
     --results "/app/data/eval/run-$CRUN/closed.json"
   log "close exit $?"
 fi
@@ -179,7 +185,7 @@ if [ "$N" != 0 ]; then
   fi
   stage report --no-slack; log "report exit $?"
   K=$(python3 -c 'import sys; n=int(sys.argv[1]); print(max(1, round(n * 0.2)))' "$N")
-  run apply python scripts/apply_release_batch.py --report "/app/data/eval/run-$RUN/release-$RUN.json" --apply --flags-only \
+  run apply python scripts/apply_release_batch.py --report "/app/data/eval/run-$RUN/release-$RUN.json" $APPLY --flags-only \
     --sample-full-review "$K" --seed "$RUN" --results "/app/data/eval/run-$RUN/applied-fresh.json"
   log "apply (fresh votes) exit $?"
 fi
@@ -194,13 +200,13 @@ for i, (report, ids) in enumerate(sorted(plan["reuse"].items())):
 PY
 while read -r i report k; do
   [ -n "$i" ] || continue
-  run apply python scripts/apply_release_batch.py --report "$report" --apply --flags-only --ids "/app/data/eval/run-$RUN/reuse-$i.ids" \
+  run apply python scripts/apply_release_batch.py --report "$report" $APPLY --flags-only --ids "/app/data/eval/run-$RUN/reuse-$i.ids" \
     --sample-full-review "$k" --seed "$RUN" --results "/app/data/eval/run-$RUN/applied-reuse-$i.json"
   log "apply (reused votes from $report) exit $?"
 done < "$RD/reuse_batches.txt"
 
 # 6. Remember failures and refused reuses; leave the results for the 7:30 digest.
-python3 - "$RD" "$STATE" "$RESULTS" "$OUT/run-$CRUN/closed.json" <<'PY'
+python3 - "$RD" "$STATE" "$RESULTS" "$OUT/run-$CRUN/closed.json" $APPLY <<'PY'
 import json, sys, pathlib, datetime as d
 rd, state_path, results_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
 closed_path = pathlib.Path(sys.argv[4])
@@ -230,7 +236,8 @@ for rid in plan["new"] + plan["fresh"]:
         records.append({"record_id": rid, "written": False, "skipped": "the vote didn't finish"})
 state["reuse_skipped"] = sorted(refused)
 state["agreed"] = sorted(agreed)
-state_path.write_text(json.dumps(state, indent=1))
+if "--apply" in sys.argv[5:]:  # a dry run leaves the state alone
+    state_path.write_text(json.dumps(state, indent=1))
 snap = {r["id"]: r.get("fields") or {} for r in json.loads((rd / "snapshot.json").read_text())["pending"]}
 written = [r for r in records if r.get("written")]
 wave = {
