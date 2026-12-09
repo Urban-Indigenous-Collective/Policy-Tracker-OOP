@@ -7,6 +7,13 @@ the answer can be recorded as "pushback pending"; a sweeper re-runs pending push
 model is back, and the bill comes back to the same reviewer.
 
 ``REVIEW_MODEL=stub`` answers locally without touching the model (dev and tests).
+
+``REVIEW_MODEL_PRIMARY=claude`` (the default) hands pushback to Claude Code on Austin's Mac:
+the runner in ``deploy/review-claude-runner/`` polls ``claim_for_runner`` and posts the answer
+back through ``complete_from_runner``. The local worker leaves those jobs alone unless the runner
+is away, a job has waited ``REVIEW_CLAUDE_WAIT_SECONDS``, or Claude failed; then Qwen answers,
+or, during the overnight answer check, the answer waits as "pushback pending". ``=qwen`` uses
+Qwen only. Each model message records which model wrote it ("by").
 """
 
 from __future__ import annotations
@@ -21,7 +28,7 @@ from typing import Any
 import requests
 
 from review import config
-from review.db import connect, iso, row, rows, transaction
+from review.db import connect, iso, parse_iso, row, rows, transaction
 from review.rules import RULES, prompt_rubric
 
 logger = logging.getLogger(__name__)
@@ -79,13 +86,16 @@ def status(force: bool = False) -> dict[str, Any]:
 
         flag = (os.getenv("REVIEW_MODEL_STUB_OFFLINE") or "").lower()
         offline = flag in ("1", "true", "yes", "planned")
-        return {"online": not offline, "reason": "stub offline" if offline else "", "planned": flag == "planned"}
+        return {"online": not offline, "reason": "stub offline" if offline else "", "planned": flag == "planned", "provider": config.model_primary()}
+    if config.model_primary() == "claude" and runner_alive():
+        # Claude on the Mac answers even while Qwen is busy with the overnight check.
+        return {"online": True, "reason": "", "planned": False, "provider": "claude"}
     planned = maintenance_reason()
     if planned:
-        return {"online": False, "reason": planned, "planned": True}
+        return {"online": False, "reason": planned, "planned": True, "provider": "qwen"}
     now = time.time()
     if not force and _health["ok"] is not None and now - _health["at"] < _HEALTH_TTL:
-        return {"online": bool(_health["ok"]), "reason": _health["reason"], "planned": False}
+        return {"online": bool(_health["ok"]), "reason": _health["reason"], "planned": False, "provider": "qwen"}
     ok, reason = True, ""
     try:
         resp = requests.get(f"{_base_url()}/models", headers={"Authorization": f"Bearer {_api_key()}"}, timeout=6)
@@ -94,7 +104,7 @@ def status(force: bool = False) -> dict[str, Any]:
     except requests.RequestException as exc:
         ok, reason = False, type(exc).__name__
     _health.update(at=now, ok=ok, reason=reason)
-    return {"online": ok, "reason": reason, "planned": False}
+    return {"online": ok, "reason": reason, "planned": False, "provider": "qwen"}
 
 
 # --- prompt ---------------------------------------------------------------------------
@@ -198,6 +208,18 @@ def _call_live(messages: list[dict[str, str]]) -> str:
     return resp.json()["choices"][0]["message"]["content"] or ""
 
 
+PUSHBACK_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "message": {"type": "string"},
+        "rule_line": {"type": "string", "enum": ["Yes", "Somewhat", "No"]},
+        "quote": {"type": "integer"},
+    },
+    "required": ["message", "rule_line", "quote"],
+    "additionalProperties": False,
+}
+
+
 def _call_stub(answer: dict[str, Any], item: dict[str, Any], reply: str | None) -> str:
     delay = config.stub_delay_seconds()
     if delay and not config.model_sync():
@@ -216,6 +238,109 @@ def _call_stub(answer: dict[str, Any], item: dict[str, Any], reply: str | None) 
             "keep your answer and propose a rule change. (Stub reply.)"
         )
     return json.dumps({"message": msg, "rule_line": draft, "quote": 1})
+
+
+# --- Claude runner on the Mac ----------------------------------------------------------
+
+_RUNNER_SEEN = "claude_runner_seen"
+
+
+def runner_alive() -> bool:
+    with connect() as conn:
+        r = row(conn, "SELECT value FROM meta WHERE key = ?", (_RUNNER_SEEN,))
+    try:
+        return bool(r) and time.time() - float(r["value"]) < config.runner_stale_seconds()
+    except ValueError:
+        return False
+
+
+def _reply_text(answer: dict[str, Any], kind: str) -> str | None:
+    if kind != "reply":
+        return None
+    mine = [m for m in json.loads(answer["exchange"] or "[]") if m["who"] == "you"]
+    return mine[-1]["text"] if mine else ""
+
+
+def claim_for_runner() -> dict[str, Any] | None:
+    """The Mac runner checks in: hand it the oldest job Claude should answer, or None."""
+    from review import waves
+
+    while True:
+        with transaction() as conn:
+            conn.execute(
+                "INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                (_RUNNER_SEEN, str(time.time())),
+            )
+            if config.model_primary() != "claude" or config.model_mode() == "stub":
+                return None
+            j = row(conn, "SELECT * FROM model_jobs WHERE status = 'queued' AND fallback = 0 ORDER BY id LIMIT 1")
+            if not j:
+                return None
+            conn.execute("UPDATE model_jobs SET status = 'running', via = 'claude', started_at = ? WHERE id = ?", (iso(), j["id"]))
+            answer = row(conn, "SELECT * FROM answers WHERE id = ?", (j["answer_id"],))
+        item = waves.item_by_id(answer["item_id"]) if answer else None
+        if not answer or not item or answer["status"] in ("undone", "recorded"):
+            _finish(j["id"], "failed", "answer or bill no longer open")
+            continue
+        messages = build_messages(answer, item, reply=_reply_text(answer, j["kind"]))
+        return {
+            "jobId": j["id"],
+            "system": "\n\n".join(x["content"] for x in messages if x["role"] == "system"),
+            "prompt": "\n\n".join(x["content"] for x in messages if x["role"] != "system"),
+            "schema": PUSHBACK_SCHEMA,
+            "model": config.claude_model(),
+            "effort": config.claude_effort(),
+        }
+
+
+def complete_from_runner(job_id: int, raw: str | None, error: str | None) -> bool:
+    """The runner's answer for a job it took. An error sends the job to Qwen. False: not its job."""
+    from review import waves
+
+    with transaction() as conn:
+        j = row(conn, "SELECT * FROM model_jobs WHERE id = ?", (job_id,))
+        if not j or j["status"] != "running" or j.get("via") != "claude":
+            return False
+        if error or not (raw or "").strip():
+            conn.execute(
+                "UPDATE model_jobs SET status = 'queued', fallback = 1, via = NULL, error = ? WHERE id = ?",
+                (f"claude: {(error or 'empty reply')[:200]}", job_id),
+            )
+            _wake.set()
+            return True
+        answer = row(conn, "SELECT * FROM answers WHERE id = ?", (j["answer_id"],))
+    item = waves.item_by_id(answer["item_id"]) if answer else None
+    if not answer or not item:
+        _finish(job_id, "failed", "answer or bill no longer open")
+        return True
+    _store(j, answer, item, raw or "", by=config.claude_model())
+    return True
+
+
+def _pick_local_job(conn) -> dict[str, Any] | None:
+    """The job the server's own worker should answer now (stub or Qwen)."""
+    if config.model_mode() == "stub" or config.model_primary() != "claude":
+        return row(conn, "SELECT * FROM model_jobs WHERE status = 'queued' ORDER BY id LIMIT 1")
+    now = time.time()
+    # A job the runner took and never answered goes to Qwen.
+    for j in rows(conn, "SELECT id, started_at FROM model_jobs WHERE status = 'running' AND via = 'claude'"):
+        started = parse_iso(j["started_at"])
+        if started and now - started.timestamp() > config.claude_job_timeout_seconds():
+            conn.execute(
+                "UPDATE model_jobs SET status = 'queued', fallback = 1, via = NULL, error = 'claude: no answer in time' WHERE id = ?",
+                (j["id"],),
+            )
+    seen = row(conn, "SELECT value FROM meta WHERE key = ?", (_RUNNER_SEEN,))
+    try:
+        alive = bool(seen) and now - float(seen["value"]) < config.runner_stale_seconds()
+    except ValueError:
+        alive = False
+    for j in rows(conn, "SELECT * FROM model_jobs WHERE status = 'queued' ORDER BY id"):
+        created = parse_iso(j["created_at"])
+        waited = now - created.timestamp() if created else 0
+        if j.get("fallback") or not alive or waited > config.claude_wait_seconds():
+            return j
+    return None
 
 
 # --- jobs -----------------------------------------------------------------------------
@@ -257,32 +382,32 @@ def latest_job(answer_id: int) -> dict[str, Any] | None:
 
 
 def run_next() -> bool:
-    """Run the oldest queued job. False when there was nothing to do."""
+    """Answer the next job this server should answer itself (stub or Qwen). False: nothing to do."""
     from review import waves
 
     with transaction() as conn:
-        j = row(conn, "SELECT * FROM model_jobs WHERE status = 'queued' ORDER BY id LIMIT 1")
+        j = _pick_local_job(conn)
         if not j:
             return False
-        conn.execute("UPDATE model_jobs SET status = 'running', started_at = ? WHERE id = ?", (iso(), j["id"]))
+        conn.execute("UPDATE model_jobs SET status = 'running', via = NULL, started_at = ? WHERE id = ?", (iso(), j["id"]))
         answer = row(conn, "SELECT * FROM answers WHERE id = ?", (j["answer_id"],))
     item = waves.item_by_id(answer["item_id"]) if answer else None
     if not answer or not item or answer["status"] in ("undone", "recorded"):
         _finish(j["id"], "failed", "answer or bill no longer open")
         return True
-    exchange = json.loads(answer["exchange"] or "[]")
-    reply = None
-    if j["kind"] == "reply":
-        mine = [m for m in exchange if m["who"] == "you"]
-        reply = mine[-1]["text"] if mine else ""
+    reply = _reply_text(answer, j["kind"])
     try:
         if config.model_mode() == "stub":
             if not status()["online"]:
                 raise ModelOffline("stub offline")
-            raw = _call_stub(answer, item, reply)
+            raw, by = _call_stub(answer, item, reply), "stub"
         else:
-            raw = _call_live(build_messages(answer, item, reply=reply))
-        parsed = parse_reply(raw, answer["draft_answer"], len(item.get("quotes") or []))
+            if config.model_primary() == "claude":
+                planned = maintenance_reason()
+                if planned:
+                    # Qwen is busy with the overnight answer check: wait rather than jump its queue.
+                    raise ModelOffline(planned)
+            raw, by = _call_live(build_messages(answer, item, reply=reply)), _model_name()
     except ModelOffline as exc:
         _health.update(at=time.time(), ok=False, reason=str(exc))
         _finish(j["id"], "offline", str(exc))
@@ -291,16 +416,23 @@ def run_next() -> bool:
         logger.exception("review: model job %s failed", j["id"])
         _finish(j["id"], "failed", type(exc).__name__)
         return True
-    exchange.append({"who": "model", "text": parsed["text"], "ruleLine": parsed["ruleLine"], "quote": parsed["quote"], "at": iso()})
+    _store(j, answer, item, raw, by=by)
+    return True
+
+
+def _store(j: dict[str, Any], answer: dict[str, Any], item: dict[str, Any], raw: str, *, by: str) -> None:
+    """Add the model's message to the exchange and close the job."""
+    parsed = parse_reply(raw, answer["draft_answer"], len(item.get("quotes") or []))
     with transaction() as conn:
-        current = row(conn, "SELECT status FROM answers WHERE id = ?", (answer["id"],))
+        current = row(conn, "SELECT status, exchange FROM answers WHERE id = ?", (answer["id"],))
+        exchange = json.loads((current or {}).get("exchange") or "[]")
+        exchange.append({"who": "model", "text": parsed["text"], "ruleLine": parsed["ruleLine"], "quote": parsed["quote"], "by": by, "at": iso()})
         new_status = "ready" if current and current["status"] == "pending" else (current or {}).get("status", "open")
         conn.execute(
             "UPDATE answers SET exchange = ?, status = ?, updated_at = ? WHERE id = ?",
             (json.dumps(exchange), new_status, iso(), answer["id"]),
         )
         conn.execute("UPDATE model_jobs SET status = 'done', finished_at = ? WHERE id = ?", (iso(), j["id"]))
-    return True
 
 
 def _finish(job_id: int, status_: str, error: str) -> None:
@@ -353,7 +485,7 @@ def _ensure_worker() -> None:
         if _worker is None or not _worker.is_alive():
             # Jobs left 'running' by a restart go back in line.
             with transaction() as conn:
-                conn.execute("UPDATE model_jobs SET status = 'queued' WHERE status = 'running'")
+                conn.execute("UPDATE model_jobs SET status = 'queued', via = NULL WHERE status = 'running'")
             _worker = threading.Thread(target=_worker_loop, name="review-model", daemon=True)
             _worker.start()
         if _sweeper is None or not _sweeper.is_alive():

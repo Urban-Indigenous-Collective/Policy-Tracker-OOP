@@ -20,7 +20,8 @@ export type Me = {
   waterOn: boolean | null;
 };
 
-export type ModelStatus = { online: boolean; reason: string };
+/** primary: "claude" while pushback goes to Claude on Austin's Mac first (Qwen as fallback), "qwen" otherwise. */
+export type ModelStatus = { online: boolean; reason: string; primary?: "claude" | "qwen" };
 
 /** text: the full line; bill / phone: shorter wording for the rule opened on a bill and the phone rule sheet. */
 export type RuleLine = { tier: LineTier; text: string; bill?: string; phone?: string; changed: string | null };

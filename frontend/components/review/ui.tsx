@@ -2,6 +2,7 @@
 
 import type { ExchangeMessage, LineTier, Quote, Rule, Tier } from "@/lib/review/api";
 import { TIER_CLASS } from "@/lib/review/api";
+import { useReviewSession } from "@/components/review/ReviewSession";
 
 export function Label({ children, className, as: As = "span" }: { children: React.ReactNode; className?: string; as?: "span" | "p" | "h2" | "h3" }) {
   return <As className={`uic-review-label ${className ?? ""}`}>{children}</As>;
@@ -241,9 +242,27 @@ export function ModelInfoTip({ open, onToggle, onHover }: { open: boolean; onTog
 }
 
 function ModelInfoText() {
+  // Follows REVIEW_MODEL_PRIMARY: Claude first for the big review push, Qwen otherwise.
+  const { model } = useReviewSession();
+  const label = <span className="text-[length:var(--text-review-label-mobile)] font-bold tracking-label text-accent">UIC&apos;S AI MODEL</span>;
+  if (model.primary === "claude") {
+    return (
+      <>
+        {label}
+        <span>
+          For this first big review push it&apos;s Claude Opus 5.5, made by Anthropic. If Claude can&apos;t be reached, Qwen answers
+          instead: an open model UIC hosts on its own server.
+        </span>
+        <span>
+          To check your answer, the bill&apos;s text, its focus quotes and your answer and reason go to Anthropic. Your name and email
+          don&apos;t. After the push, UIC switches back to Qwen, so the data stays with UIC.
+        </span>
+      </>
+    );
+  }
   return (
     <>
-      <span className="text-[length:var(--text-review-label-mobile)] font-bold tracking-label text-accent">UIC&apos;S AI MODEL</span>
+      {label}
       <span>It&apos;s Qwen, an open model that UIC hosts on its own local server.</span>
       <span>
         Self-hosting makes it sovereign and sustainable. We stay in control of the data, and we aren&apos;t adding to the demand

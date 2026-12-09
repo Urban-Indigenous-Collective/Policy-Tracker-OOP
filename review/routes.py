@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import hmac
 import logging
 from typing import Any, Callable
 
@@ -299,10 +300,40 @@ def sign_out():
 # --- me -------------------------------------------------------------------------------
 
 
+# --- Claude runner on Austin's Mac (deploy/review-claude-runner/) ------------------------
+
+
+def _runner_ok() -> bool:
+    token = config.runner_token()
+    sent = (request.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
+    return bool(token) and hmac.compare_digest(sent.encode(), token.encode())
+
+
+@bp.get("/runner/next")
+def runner_next():
+    """The runner checks in every few seconds; 204 when there's nothing for Claude."""
+    if not _runner_ok():
+        return _err("not_found", "Not found.", 404)
+    work = model.claim_for_runner()
+    if not work:
+        return Response(status=204)
+    return jsonify(work)
+
+
+@bp.post("/runner/jobs/<int:job_id>")
+def runner_result(job_id: int):
+    if not _runner_ok():
+        return _err("not_found", "Not found.", 404)
+    body = _body()
+    ok = model.complete_from_runner(job_id, body.get("raw"), body.get("error"))
+    return (jsonify({"ok": True}), 200) if ok else _err("gone", "That job isn't waiting for this runner.", 409)
+
+
 @bp.get("/me")
 @signed_in()
 def me():
-    return jsonify({"me": g.me.public(), "model": model.status()})
+    # primary: which model the panel is set to use (the model note and privacy wording follow it).
+    return jsonify({"me": g.me.public(), "model": {**model.status(), "primary": config.model_primary()}})
 
 
 @bp.post("/me/water")

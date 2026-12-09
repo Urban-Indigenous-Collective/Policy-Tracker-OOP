@@ -121,6 +121,46 @@ def model_timeout_seconds() -> int:
     return _int("REVIEW_MODEL_TIMEOUT_SECONDS", 180)
 
 
+# --- which model pushes back ---------------------------------------------------------------
+# REVIEW_MODEL_PRIMARY=claude: pushback goes to Claude Code on Austin's Mac first, through the
+# runner in deploy/review-claude-runner/ (it polls GET /api/review/runner/next). If the runner
+# isn't checking in, doesn't pick a job up in time, or Claude fails, the job falls back to
+# UIC's Qwen. =qwen uses Qwen only.
+
+def model_primary() -> str:
+    v = (os.getenv("REVIEW_MODEL_PRIMARY") or "claude").strip().lower()
+    return v if v in ("claude", "qwen") else "claude"
+
+
+def claude_model() -> str:
+    return (os.getenv("REVIEW_CLAUDE_MODEL") or "claude-opus-5-5").strip()
+
+
+def claude_effort() -> str:
+    v = (os.getenv("REVIEW_CLAUDE_EFFORT") or "high").strip().lower()
+    return v if v in ("low", "medium", "high", "xhigh", "max") else "high"
+
+
+def runner_token() -> str:
+    """Shared secret the Mac runner sends as a Bearer token. Unset: the runner endpoints 404."""
+    return (os.getenv("REVIEW_RUNNER_TOKEN") or "").strip()
+
+
+def runner_stale_seconds() -> int:
+    """The runner counts as away when it hasn't checked in for this long."""
+    return _int("REVIEW_CLAUDE_RUNNER_STALE_SECONDS", 45)
+
+
+def claude_wait_seconds() -> int:
+    """How long a job waits for the runner to pick it up before Qwen takes it."""
+    return _int("REVIEW_CLAUDE_WAIT_SECONDS", 60)
+
+
+def claude_job_timeout_seconds() -> int:
+    """A job the runner took but never answered goes to Qwen after this long."""
+    return _int("REVIEW_CLAUDE_JOB_TIMEOUT_SECONDS", 300)
+
+
 def airtable_answers_enabled() -> bool:
     return _flag("REVIEW_AIRTABLE_ANSWERS", "off")
 

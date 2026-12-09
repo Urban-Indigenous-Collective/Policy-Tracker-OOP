@@ -604,3 +604,94 @@ def test_review_mail_override_keeps_mail_local(client, review_env, monkeypatch):
     emails.send_reset("maya@example.com", token="tok")
     assert review_env["sent"] == []
     assert len(list((review_env["tmp"] / "outbox").glob("*-reset-*.html"))) == 1
+
+
+# --- Claude on Austin's Mac first, Qwen as the fallback -------------------------------------
+
+RUNNER = {"Authorization": "Bearer runner-secret", "X-Review-Request": "1"}
+
+
+@pytest.fixture()
+def live_claude(monkeypatch):
+    """Live mode, Claude primary, with Qwen replaced by a fake that records its calls."""
+    from review import model
+
+    monkeypatch.setenv("REVIEW_MODEL", "live")
+    monkeypatch.setenv("REVIEW_MODEL_PRIMARY", "claude")
+    monkeypatch.setenv("REVIEW_RUNNER_TOKEN", "runner-secret")
+    monkeypatch.setattr(model, "maintenance_reason", lambda: "")
+    model._health.update(at=__import__("time").time(), ok=True, reason="")  # Qwen's health check: up
+    qwen_calls: list = []
+
+    def fake_qwen(messages):
+        qwen_calls.append(messages)
+        return json.dumps({"message": "I'd answer No. (Qwen)", "rule_line": "No", "quote": 1})
+
+    monkeypatch.setattr(model, "_call_live", fake_qwen)
+    return qwen_calls
+
+
+def _disagree(client, iid="recFixtureAJR17:indigenous_representation"):
+    make_person("maya@example.com")
+    sign_in(client, "maya@example.com")
+    client.post(f"/api/review/items/{iid}/open", headers=H)
+    return client.post(f"/api/review/items/{iid}/answer", json={"answer": "Somewhat", "why": "they advise"}, headers=H).get_json()
+
+
+def test_runner_answers_with_claude_when_it_is_checking_in(client, live_claude):
+    runner = client.application.test_client()
+    assert runner.get("/api/review/runner/next", headers=RUNNER).status_code == 204  # checks in: nothing yet
+    a = _disagree(client)
+    assert a["offline"] is False and not live_claude  # left for the Mac, not Qwen
+    work = runner.get("/api/review/runner/next", headers=RUNNER).get_json()
+    assert work["model"] == "claude-opus-5-5" and work["effort"] == "high"
+    assert "Reviewer's answer: Somewhat" in work["prompt"] and work["schema"]["required"] == ["message", "rule_line", "quote"]
+    raw = json.dumps({"message": "I'd answer No. Asking for recommendations is consultation from outside.", "rule_line": "No", "quote": 1})
+    assert runner.post(f"/api/review/runner/jobs/{work['jobId']}", json={"raw": raw}, headers=RUNNER).status_code == 200
+    got = client.get(f"/api/review/answers/{a['id']}").get_json()
+    assert got["exchange"][-1]["who"] == "model" and got["exchange"][-1]["text"].startswith("I'd answer No.")
+    from review.db import connect
+
+    with connect() as conn:
+        stored = json.loads(conn.execute("SELECT exchange FROM answers WHERE id = ?", (a["id"],)).fetchone()[0])
+    assert stored[-1]["by"] == "claude-opus-5-5"
+    assert runner.post(f"/api/review/runner/jobs/{work['jobId']}", json={"raw": raw}, headers=RUNNER).status_code == 409  # once only
+    assert not live_claude
+
+
+def test_claude_failure_falls_back_to_qwen(client, live_claude):
+    from review import model
+
+    runner = client.application.test_client()
+    runner.get("/api/review/runner/next", headers=RUNNER)
+    a = _disagree(client)
+    work = runner.get("/api/review/runner/next", headers=RUNNER).get_json()
+    runner.post(f"/api/review/runner/jobs/{work['jobId']}", json={"error": "exit 1: OAuth session expired"}, headers=RUNNER)
+    assert runner.get("/api/review/runner/next", headers=RUNNER).status_code == 204  # not handed back to Claude
+    assert model.run_next() is True and len(live_claude) == 1
+    got = client.get(f"/api/review/answers/{a['id']}").get_json()
+    assert got["exchange"][-1]["text"].endswith("(Qwen)")
+
+
+def test_qwen_answers_straight_away_when_the_mac_is_away(client, live_claude):
+    a = _disagree(client)  # the runner never checked in
+    assert len(live_claude) == 1
+    assert client.get(f"/api/review/answers/{a['id']}").get_json()["exchange"][-1]["text"].endswith("(Qwen)")
+
+
+def test_fallback_waits_while_qwen_runs_the_overnight_check(client, live_claude, monkeypatch):
+    from review import model
+
+    monkeypatch.setattr(model, "maintenance_reason", lambda: "Gemma eval")
+    a = _disagree(client)  # Mac away, Qwen busy
+    assert a["offline"] is True and a["offlinePlanned"] is True and not live_claude
+    assert client.post(f"/api/review/answers/{a['id']}/pending", headers=H).get_json()["status"] == "pending"
+
+
+def test_runner_endpoints_need_the_token_and_claude_primary(client, live_claude, monkeypatch):
+    assert client.get("/api/review/runner/next", headers={"Authorization": "Bearer wrong"}).status_code == 404
+    assert client.get("/api/review/runner/next").status_code == 404
+    monkeypatch.setenv("REVIEW_MODEL_PRIMARY", "qwen")
+    a = _disagree(client)
+    assert client.get("/api/review/runner/next", headers=RUNNER).status_code == 204  # Qwen only
+    assert len(live_claude) == 1 and a["offline"] is False

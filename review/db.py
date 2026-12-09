@@ -190,6 +190,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(people)")}
     if "is_owner" not in cols:
         conn.execute("ALTER TABLE people ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 0")
+    job_cols = {r[1] for r in conn.execute("PRAGMA table_info(model_jobs)")}
+    if "via" not in job_cols:  # 'claude' while the Mac runner has it
+        conn.execute("ALTER TABLE model_jobs ADD COLUMN via TEXT")
+    if "fallback" not in job_cols:  # 1: Claude didn't answer; Qwen takes it
+        conn.execute("ALTER TABLE model_jobs ADD COLUMN fallback INTEGER NOT NULL DEFAULT 0")
 
 
 def init(path: Path | None = None) -> Path:

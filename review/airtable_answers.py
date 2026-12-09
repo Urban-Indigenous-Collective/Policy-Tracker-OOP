@@ -50,7 +50,8 @@ _thread: threading.Thread | None = None
 def fields_for(a: dict[str, Any]) -> dict[str, Any]:
     exchange = json.loads(a.get("exchange") or "[]")
     convo = "\n\n".join(
-        f"{'Reviewer' if m.get('who') == 'you' else 'UIC’s AI model'}: {m.get('text', '')}" for m in exchange
+        f"{'Reviewer' if m.get('who') == 'you' else ('UIC’s AI model (' + m['by'] + ')' if m.get('by') else 'UIC’s AI model')}: {m.get('text', '')}"
+        for m in exchange
     )
     who = short_name(a.get("person_name") or "", a.get("person_email") or "")
     return {

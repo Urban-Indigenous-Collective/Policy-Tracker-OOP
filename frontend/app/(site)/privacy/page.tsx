@@ -69,7 +69,10 @@ export default function PrivacyPage() {
       <Section title="Where it’s kept">
         <p>
           Your account, sessions and proposals are kept on UIC’s own server. Recorded answers are also saved in UIC’s Airtable
-          base, where the bills are tracked. UIC’s AI model runs on that same server, so the exchanges with it stay with UIC.
+          base, where the bills are tracked. UIC’s AI model is usually Qwen, which runs on that same server, so the exchanges with
+          it stay with UIC. During a big review push UIC may use Claude, made by Anthropic, instead. Then, to check an answer, the
+          bill’s text, its focus quotes and the reviewer’s answer and reason are sent to Anthropic, but not the reviewer’s name or
+          email.
         </p>
       </Section>
 
