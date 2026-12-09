@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -319,3 +320,66 @@ def test_get_doc_text_writes_cache_after_fetch(mock_get_store, tmp_path):
     row = store.get(url)
     assert row is not None
     assert row["decoded_text"] == fetched
+
+
+def _processor_with_failing_gov_fetch(error="Failed to retrieve .gov URL: HTTP 404"):
+    processor = BillProcessor(MagicMock(), MagicMock(), MagicMock(), MagicMock())
+    processor.gov_processor = MagicMock()
+    processor.gov_processor.is_gov_url.return_value = True
+    processor.gov_processor.get_gov_document_text.return_value = (None, error)
+    return processor
+
+
+@patch.object(BillProcessor, "_load_related_program_context", return_value="")
+@patch.object(BillProcessor, "_write_doc_text_cache")
+def test_failed_refresh_falls_back_to_saved_copy(_write_cache, _related_ctx, tmp_path, monkeypatch):
+    # A forced re-fetch (the eval's DOC_TEXT_CACHE_BYPASS) of a page that has since died
+    # keeps working from the text saved when the page was readable (Alaska, 2026-12-08).
+    reset_document_text_store()
+    db_path = tmp_path / "doc_text.db"
+    monkeypatch.setenv("DOCUMENT_TEXT_CACHE_ENABLED", "true")
+    monkeypatch.setenv("DOCUMENT_TEXT_DB_PATH", str(db_path))
+    monkeypatch.setenv("DOC_TEXT_CACHE_BYPASS", "1")
+    url = "https://gov.alaska.gov/missing-and-murdered-indigenous-people-awareness-day/"
+    saved = "Proclamation: Missing and Murdered Indigenous Persons Awareness Day, May 5, 2022."
+    DocumentTextStore(db_path).put(url, saved, source_type="gov")
+
+    processor = _processor_with_failing_gov_fetch()
+    ok, msg = processor.get_doc_text(url)
+
+    assert ok is True and "cache" in msg.lower()
+    assert processor.compiled_bill["decoded_text"] == saved
+    assert "error" not in processor.compiled_bill
+    processor.gov_processor.get_gov_document_text.assert_called_once_with(url)
+    reset_document_text_store()
+
+
+@patch.object(BillProcessor, "_load_related_program_context", return_value="")
+@patch.object(BillProcessor, "_write_doc_text_cache")
+def test_failed_fetch_with_no_saved_copy_is_still_an_error(_write_cache, _related_ctx, tmp_path, monkeypatch):
+    reset_document_text_store()
+    monkeypatch.setenv("DOCUMENT_TEXT_CACHE_ENABLED", "true")
+    monkeypatch.setenv("DOCUMENT_TEXT_DB_PATH", str(tmp_path / "doc_text.db"))
+    processor = _processor_with_failing_gov_fetch()
+    ok, msg = processor.get_doc_text("https://gov.alaska.gov/gone/", refresh=True)
+    assert ok is False and "404" in msg
+    assert "404" in processor.compiled_bill["error"]
+    reset_document_text_store()
+
+
+def test_backfill_picks_missing_and_capped_texts(tmp_path):
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "backfill", Path(__file__).resolve().parent.parent / "scripts" / "backfill_document_text_cache.py"
+    )
+    backfill = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(backfill)
+    store = DocumentTextStore(tmp_path / "doc_text.db")
+    store.put("https://www.justice.gov/opa/pr/capped", "x" * 8000, source_type="federal")
+    store.put("https://www.justice.gov/opa/pr/full", "x" * 12000, source_type="federal")
+    store.put("https://legiscan.com/OK/bill/HB1/2020", "y" * 8000, source_type="legiscan")
+    assert backfill.needs_fetch(store, "https://www.justice.gov/opa/pr/missing") == "missing"
+    assert "8,000" in backfill.needs_fetch(store, "https://www.justice.gov/opa/pr/capped")
+    assert backfill.needs_fetch(store, "https://www.justice.gov/opa/pr/full") == ""
+    assert backfill.needs_fetch(store, "https://legiscan.com/OK/bill/HB1/2020") == ""

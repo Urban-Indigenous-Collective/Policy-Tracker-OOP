@@ -98,7 +98,10 @@ def test_narrow_rulings_stay_narrow():
     from constants import CENTERING_RUBRIC, PREVENTION_RUBRIC, SURVIVOR_RUBRIC
 
     assert "Indian affairs commission or council is still Yes" in CENTERING_RUBRIC
-    assert "responds to such a body's recommendations, is Somewhat" in SURVIVOR_RUBRIC
+    assert "only responds to such a body's recommendations is Somewhat" in SURVIVOR_RUBRIC
+    # 2026-12-08 (Colorado HB25-1036): requiring collaboration with a body that seats
+    # survivors or family members is Yes, even when the seats come from its governing law.
+    assert "whose required members include survivors or family members" in SURVIVOR_RUBRIC
     assert "That exception covers only the tool itself" in PREVENTION_RUBRIC
     # 2026-12-07 rulings: law enforcement training counts only with a shown preventive aim,
     # and direct work with families is Somewhat, not Yes.

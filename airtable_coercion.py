@@ -18,8 +18,9 @@ from airtable_schema import (
 )
 from constants import ALLOWED_CATEGORIES
 
-# Main v3 gained a "Somewhat" choice for gender-inclusive language (Dec. 2026).
-EVAL_SOMEWHAT_IN_TBD_FIELDS = {"Gender Inclusive Language?"}
+# Main v3 gained a "Somewhat" choice for gender-inclusive language and, for data collected
+# but not shared, for mechanisms for evaluation (Dec. 2026).
+EVAL_SOMEWHAT_IN_TBD_FIELDS = {"Gender Inclusive Language?", "Mechanisms for Evaluation?"}
 
 _ALLOWED_CATEGORY_LOOKUP = {c.lower(): c for c in ALLOWED_CATEGORIES}
 _PROGRESSION_LOOKUP = {p.lower(): p for p in PROGRESSION_CHOICES}

@@ -5,9 +5,14 @@ from datetime import date
 from airtable_coercion import coerce_bill_fields, coerce_categories
 
 
-def test_somewhat_maps_to_tbd_for_mechanisms():
+def test_somewhat_kept_for_mechanisms():
     data = coerce_bill_fields({"Mechanisms for Evaluation?": "Somewhat"})
-    assert data["Mechanisms for Evaluation?"] == "TBD or TCRP Specific"
+    assert data["Mechanisms for Evaluation?"] == "Somewhat"
+
+
+def test_somewhat_maps_to_tbd_for_prevention():
+    data = coerce_bill_fields({"Prevention Efforts?": "Somewhat"})
+    assert data["Prevention Efforts?"] == "TBD or TCRP Specific"
 
 
 def test_somewhat_kept_for_survivor_input():

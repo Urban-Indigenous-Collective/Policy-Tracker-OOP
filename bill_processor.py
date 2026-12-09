@@ -321,6 +321,30 @@ class BillProcessor:
                         print("Document text loaded from cache")
                         return self._apply_cached_doc_text(url, cached)
 
+            ok, message = self._fetch_fresh_doc_text(url, doc_id=doc_id, bill_id=bill_id)
+            if ok or not store or message == "Unsupported URL format":
+                return ok, message
+            # A forced or stale-hash re-fetch failed (dead link, LegiScan outage, bot wall):
+            # keep working from the copy saved when the page was last readable.
+            saved = store.get_usable(url)
+            if not (saved and saved.get("decoded_text")):
+                return ok, message
+            print(
+                f"Fresh fetch failed ({message}); using the saved copy from "
+                f"{saved.get('fetched_at') or 'an earlier fetch'}"
+            )
+            self.compiled_bill.pop("error", None)
+            self.compiled_bill.pop("needs_text", None)
+            return self._apply_cached_doc_text(url, saved)
+
+        except Exception as e:
+            error_msg = f"Error retrieving document text: {str(e)}"
+            self.compiled_bill["error"] = error_msg
+            return False, error_msg
+
+    def _fetch_fresh_doc_text(self, url, doc_id=None, bill_id=None):
+        """Fetch and cache the document text from its source; (ok, message)."""
+        try:
             plog(f"Fetching document text...")
             self._set_phase_progress("fetch", 0.1)
             set_phase("fetch", url[:80])

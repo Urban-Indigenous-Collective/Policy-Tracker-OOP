@@ -28,9 +28,12 @@ def test_mechanisms_carries_the_public_accountability_rulings():
     from constants import MECHANISMS_RUBRIC
 
     assert "public accountability" in MECHANISMS_RUBRIC
-    assert "actually collecting, gathering or tracking case data" in MECHANISMS_RUBRIC
+    # 2026-12-08: collecting data with no required report or publication is Somewhat.
+    assert "collecting, gathering or tracking case data" in MECHANISMS_RUBRIC
+    assert "no required report, publication or sharing of that data or its results" in MECHANISMS_RUBRIC
     assert "develop best practices about data is advice" in MECHANISMS_RUBRIC
-    assert "request for research, data, or recommendations about data counts" in MECHANISMS_RUBRIC
+    assert "request for a report, research, or recommendations about data counts" in MECHANISMS_RUBRIC
+    assert "a request only to begin collecting data, with no report or publication, is Somewhat" in MECHANISMS_RUBRIC
     assert "Funding an office does not bring in its governing law's data" in MECHANISMS_RUBRIC
     assert "clearinghouse that hosts the program's own" in MECHANISMS_RUBRIC
     assert "share information about cases with Tribes" in MECHANISMS_RUBRIC
