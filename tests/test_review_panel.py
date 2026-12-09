@@ -380,27 +380,80 @@ def test_rules_cover_every_question_and_prevention_has_no_somewhat():
     assert all(r["question"].endswith("?") for r in RULES.values())
 
 
-def test_co_owner_has_owner_powers_but_no_rule_change_emails(client, review_env, monkeypatch):
-    monkeypatch.setenv("REVIEW_CO_OWNER_EMAILS", "co@urbanindigenouscollective.org")
-    make_person("co@urbanindigenouscollective.org", role="admin", is_uic=True)
-    make_person("rm@example.com", name="Rae Moon", rule_manager=True)
-    make_person("maya@example.com", name="Maya Rivera")
-    co = client.application.test_client()
-    sign_in(co, "co@urbanindigenouscollective.org")
-    me = co.get("/api/review/me").get_json()["me"]
-    assert me["isOwner"] is True and me["isAdmin"] is True and me["isRuleManager"] is True
-    people = co.get("/api/review/people").get_json()
-    assert people["canAppointRuleManagers"] is True
-    row_ = next(p for p in people["people"] if p["email"] == "co@urbanindigenouscollective.org")
-    assert row_["role"] == "owner" and row_["ruleManager"] is False  # not on the email list
-    assert co.get("/api/review/proposals").status_code == 200  # can still decide changes
+def _activate_owner(email="owner@urbanindigenouscollective.org"):
+    """The seeded owner starts as an invite; give it a password so tests can sign in."""
+    from review.auth import hash_password
+    from review.db import transaction
 
-    sign_in(client, "maya@example.com")
+    with transaction() as conn:
+        conn.execute(
+            "UPDATE people SET status = 'active', password_hash = ?, signs_in_with = 'password' WHERE email = ?",
+            (hash_password("correct horse battery"), email),
+        )
+
+
+def test_owner_admins_hand_on_ownership_and_rule_managers(client, review_env):
+    """Reviewer < admin < owner admin; rule manager is granted case by case by owner admins.
+    Owners are managed in the app, so the panel never depends on one address."""
+    from review.db import connect, transaction
+    from review.auth import ensure_owner
+
+    _activate_owner()
+    co = make_person("sutton@urbanindigenouscollective.org", role="admin", is_uic=True)
+    admin = make_person("admin@example.com", role="admin")
+    rev = make_person("rev@example.com")
+    make_person("rm@example.com", rule_manager=True)
+
+    o = client.application.test_client()
+    sign_in(o, "owner@urbanindigenouscollective.org")
+    me = o.get("/api/review/me").get_json()["me"]
+    assert me["isOwner"] and me["isRuleManager"]  # the first seeded owner also gets rule-change emails
+    assert o.post(f"/api/review/people/{co}/owner", json={"on": True}, headers=H).status_code == 200
+
+    c = client.application.test_client()
+    sign_in(c, "sutton@urbanindigenouscollective.org")
+    me = c.get("/api/review/me").get_json()["me"]
+    assert me["isOwner"] and me["isAdmin"] and not me["isRuleManager"]  # owning doesn't mean emails
+    listing = c.get("/api/review/people").get_json()
+    assert listing["canManageOwners"] and listing["canAppointRuleManagers"]
+    assert next(p for p in listing["people"] if p["id"] == co)["role"] == "owner"
+    assert c.get("/api/review/proposals").status_code == 403  # rule changes need the rule-manager grant
+    assert c.post(f"/api/review/people/{rev}/rule-manager", json={"on": True}, headers=H).status_code == 200
+
+    # Admins add people and promote reviewers, but can't touch owners or appoint rule managers.
+    a = client.application.test_client()
+    sign_in(a, "admin@example.com")
+    assert a.post(f"/api/review/people/{rev}/role", json={"role": "admin"}, headers=H).status_code == 200
+    assert a.post(f"/api/review/people/{co}/owner", json={"on": False}, headers=H).status_code == 403
+    assert a.post(f"/api/review/people/{rev}/owner", json={"on": True}, headers=H).status_code == 403
+    assert a.post(f"/api/review/people/{co}/role", json={"role": "reviewer"}, headers=H).status_code == 403
+    assert a.post(f"/api/review/people/{rev}/rule-manager", json={"on": False}, headers=H).status_code == 403
+
+    # Rule-change emails go to rule managers only.
+    sign_in(client, "rev@example.com")
     iid = "recFixtureAJR17:indigenous_representation"
     client.post(f"/api/review/items/{iid}/open", headers=H)
-    r = client.post("/api/review/proposals", json={"itemId": iid, "line": "Somewhat", "text": "So is asking Tribes for recommendations.", "why": "x"}, headers=H)
-    assert r.status_code == 200
-    assert {m["to"] for m in review_env["sent"]} == {"rm@example.com"}  # the co-owner isn't emailed
+    assert client.post("/api/review/proposals", json={"itemId": iid, "line": "Somewhat", "text": "So is asking Tribes for recommendations.", "why": "x"}, headers=H).status_code == 200
+    assert {m["to"] for m in review_env["sent"]} == {"owner@urbanindigenouscollective.org", "rm@example.com", "rev@example.com"}
+
+    # Ownership passes on: the co-owner removes the original, then can't remove the last one.
+    oid = o.get("/api/review/me").get_json()["me"]["id"]
+    assert c.post(f"/api/review/people/{oid}/owner", json={"on": False}, headers=H).status_code == 200
+    assert c.post(f"/api/review/people/{co}/owner", json={"on": False}, headers=H).get_json()["error"] == "last_owner"
+    assert o.post(f"/api/review/people/{co}/owner", json={"on": False}, headers=H).status_code == 403  # no longer an owner
+
+    # The server settings only seed owners while none is left.
+    with transaction() as conn:
+        ensure_owner(conn)
+    with connect() as conn:
+        owners = [r[0] for r in conn.execute("SELECT email FROM people WHERE is_owner = 1")]
+    assert owners == ["sutton@urbanindigenouscollective.org"]
+    with transaction() as conn:
+        conn.execute("UPDATE people SET status = 'ended', is_owner = 0")
+        ensure_owner(conn)
+    with connect() as conn:
+        assert [r[0] for r in conn.execute("SELECT email FROM people WHERE is_owner = 1")] == ["owner@urbanindigenouscollective.org"]
+    assert admin  # (used above)
 
 
 def test_proposal_emails_rule_managers_and_decision_emails_proposer(client, review_env):

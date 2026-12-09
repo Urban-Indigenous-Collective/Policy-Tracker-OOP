@@ -59,7 +59,8 @@ class Person:
 
     @property
     def is_rule_manager(self) -> bool:
-        return self.rule_manager or self.is_owner
+        # Granted case by case by an owner admin, owners included: owning doesn't imply it.
+        return self.rule_manager
 
     @property
     def short_name(self) -> str:
@@ -153,7 +154,7 @@ def person_from_row(r: dict[str, Any]) -> Person:
         role=r.get("role") or "reviewer",
         rule_manager=bool(r.get("rule_manager")),
         is_uic=bool(r.get("is_uic")),
-        is_owner=config.is_owner_email(r["email"]),
+        is_owner=bool(r.get("is_owner")),
         status=r.get("status") or "invited",
         access_ends=r.get("access_ends"),
         water_on=None if water is None else bool(water),
@@ -196,38 +197,31 @@ def can_sign_in(r: dict[str, Any] | None) -> bool:
 
 
 def ensure_owner(conn: sqlite3.Connection) -> None:
-    """The owner (REVIEW_OWNER_EMAIL) is always listed, an admin and a rule manager. Co-owners
-    (REVIEW_CO_OWNER_EMAILS) are always listed and admins; their rule-manager flag, which is what
-    sends rule-change emails, is left as it is."""
-    for co in sorted(config.co_owner_emails() - {config.owner_email()}):
-        existing = row(conn, "SELECT * FROM people WHERE email = ?", (co,))
+    """Seed owner admins from REVIEW_OWNER_EMAIL and REVIEW_CO_OWNER_EMAILS, but only while
+    no owner admin is active or invited. After that, owners are managed on the People page,
+    so nothing depends on one address in the server's settings. If every owner leaves, the
+    settings bring one back. The first seeded owner is also a rule manager (rule-change
+    emails); the others aren't."""
+    live = row(conn, "SELECT id FROM people WHERE is_owner = 1 AND status != 'ended' LIMIT 1")
+    if live is not None:
+        return
+    primary = config.owner_email()
+    seeds = ([primary] if primary else []) + sorted(config.co_owner_emails() - {primary})
+    for email in seeds:
+        is_uic = 1 if email.endswith("@" + config.UIC_WORKSPACE_DOMAIN) else 0
+        rm = 1 if email == primary else 0
+        existing = row(conn, "SELECT * FROM people WHERE email = ?", (email,))
         if existing is None:
             conn.execute(
-                "INSERT INTO people(email, role, rule_manager, is_uic, status, created_at) VALUES (?, 'admin', 0, ?, 'invited', ?)",
-                (co, 1 if co.endswith("@" + config.UIC_WORKSPACE_DOMAIN) else 0, iso()),
+                "INSERT INTO people(email, role, rule_manager, is_owner, is_uic, status, created_at) VALUES (?, 'admin', ?, 1, ?, 'invited', ?)",
+                (email, rm, is_uic, iso()),
             )
-        elif existing["role"] != "admin" or existing["status"] == "ended":
+        else:
             conn.execute(
-                "UPDATE people SET role = 'admin', status = CASE WHEN status = 'ended' THEN 'active' ELSE status END, ended_at = NULL WHERE id = ?",
-                (existing["id"],),
+                "UPDATE people SET role = 'admin', is_owner = 1, rule_manager = MAX(rule_manager, ?), "
+                "status = CASE WHEN status = 'ended' THEN 'active' ELSE status END, ended_at = NULL WHERE id = ?",
+                (rm, existing["id"]),
             )
-    owner = config.owner_email()
-    if not owner:
-        return
-    existing = row(conn, "SELECT * FROM people WHERE email = ?", (owner,))
-    if existing is None:
-        conn.execute(
-            "INSERT INTO people(email, role, rule_manager, is_uic, status, created_at) "
-            "VALUES (?, 'admin', 1, ?, 'invited', ?)",
-            (owner, 1 if owner.endswith("@" + config.UIC_WORKSPACE_DOMAIN) else 0, iso()),
-        )
-    elif existing["role"] != "admin" or not existing["rule_manager"] or existing["status"] == "ended":
-        conn.execute(
-            "UPDATE people SET role = 'admin', rule_manager = 1, "
-            "status = CASE WHEN status = 'ended' THEN 'active' ELSE status END, ended_at = NULL "
-            "WHERE id = ?",
-            (existing["id"],),
-        )
 
 
 def touch_active(conn: sqlite3.Connection, person_id: int) -> None:

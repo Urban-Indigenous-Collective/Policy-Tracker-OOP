@@ -62,7 +62,7 @@ def listing(me: Person) -> dict[str, Any]:
     with transaction() as conn:
         ensure_owner(conn)
     with connect() as conn:
-        people = rows(conn, "SELECT * FROM people WHERE status != 'ended' ORDER BY (email = ?) DESC, is_uic DESC, role, COALESCE(name, email)", (config.owner_email(),))
+        people = rows(conn, "SELECT * FROM people WHERE status != 'ended' ORDER BY is_owner DESC, is_uic DESC, role, COALESCE(name, email)")
         invites = {
             r["person_id"]: r
             for r in rows(conn, "SELECT person_id, MAX(created_at) AS created_at, MAX(expires_at) AS expires_at FROM tokens WHERE kind = 'invite' GROUP BY person_id")
@@ -95,8 +95,7 @@ def listing(me: Person) -> dict[str, Any]:
                 "signsInWith": _signs_in_label(r),
                 "role": "owner" if p.is_owner else r["role"],
                 "automatic": bool(p.is_uic and not p.is_owner),
-                # The chip means "gets rule-change emails": co-owners can decide changes without it.
-                "ruleManager": bool(r["rule_manager"]) or r["email"] == config.owner_email(),
+                "ruleManager": bool(r["rule_manager"]),
                 "status": r["status"],
                 "access": access,
                 "linkNote": link_note,
@@ -105,7 +104,7 @@ def listing(me: Person) -> dict[str, Any]:
                 "isMe": p.id == me.id,
             }
         )
-    return {"people": out, "canAppointRuleManagers": me.is_owner}
+    return {"people": out, "canAppointRuleManagers": me.is_owner, "canManageOwners": me.is_owner}
 
 
 def invite(me: Person, *, email: str, name: str, role: str, access_ends: str | None) -> dict[str, Any]:
@@ -153,9 +152,13 @@ def _target(conn, me: Person, person_id: int) -> dict[str, Any]:
     if not r:
         raise AuthError("not_found", "No such person.", 404)
     p = person_from_row(r)
-    if p.is_owner:
-        raise AuthError("owner", "The owner can't be changed here.", 403)
+    if p.is_owner and not me.is_owner:
+        raise AuthError("owner", "Only an owner admin can change an owner admin.", 403)
     return r
+
+
+def _other_live_owners(conn, person_id: int) -> int:
+    return int(row(conn, "SELECT COUNT(*) AS n FROM people WHERE is_owner = 1 AND status = 'active' AND id != ?", (person_id,))["n"])
 
 
 def set_role(me: Person, person_id: int, role: str) -> None:
@@ -166,17 +169,35 @@ def set_role(me: Person, person_id: int, role: str) -> None:
         r = _target(conn, me, person_id)
         if r["is_uic"] and role != "admin":
             raise AuthError("automatic", "UIC accounts are admins automatically.", 403)
+        if r["is_owner"] and role != "admin":
+            raise AuthError("owner", "Remove them as owner admin first.", 409)
         conn.execute("UPDATE people SET role = ? WHERE id = ?", (role, person_id))
 
 
 def set_rule_manager(me: Person, person_id: int, on: bool) -> None:
     if not me.is_owner:
-        raise AuthError("forbidden", "Only the owner can make someone a rule manager.", 403)
+        raise AuthError("forbidden", "Only an owner admin can make someone a rule manager.", 403)
     with transaction() as conn:
         r = _target(conn, me, person_id)
         if r["status"] == "ended":
             raise AuthError("ended", "Their access has ended.", 409)
         conn.execute("UPDATE people SET rule_manager = ? WHERE id = ?", (1 if on else 0, person_id))
+
+
+def set_owner(me: Person, person_id: int, on: bool) -> None:
+    """Owner admins make or remove other owner admins (themselves too), never the last one."""
+    if not me.is_owner:
+        raise AuthError("forbidden", "Only an owner admin can change who's an owner admin.", 403)
+    with transaction() as conn:
+        r = _target(conn, me, person_id)
+        if r["status"] == "ended":
+            raise AuthError("ended", "Their access has ended.", 409)
+        if on:
+            conn.execute("UPDATE people SET is_owner = 1, role = 'admin' WHERE id = ?", (person_id,))
+        else:
+            if r["is_owner"] and _other_live_owners(conn, person_id) == 0:
+                raise AuthError("last_owner", "Make someone else an owner admin first, so the panel always has one.", 409)
+            conn.execute("UPDATE people SET is_owner = 0 WHERE id = ?", (person_id,))
 
 
 def end_access(me: Person, person_id: int) -> None:
@@ -187,8 +208,10 @@ def end_access(me: Person, person_id: int) -> None:
             raise AuthError("self", "You can't end your own access.", 403)
         if r["is_uic"]:
             raise AuthError("automatic", "UIC accounts end when UIC turns the Google account off.", 403)
+        if r["is_owner"] and _other_live_owners(conn, person_id) == 0:
+            raise AuthError("last_owner", "Make someone else an owner admin first, so the panel always has one.", 409)
         now = iso()
-        conn.execute("UPDATE people SET status = 'ended', ended_at = ?, rule_manager = 0 WHERE id = ?", (now, person_id))
+        conn.execute("UPDATE people SET status = 'ended', ended_at = ?, rule_manager = 0, is_owner = 0 WHERE id = ?", (now, person_id))
         conn.execute("UPDATE tokens SET used_at = ? WHERE person_id = ? AND used_at IS NULL", (now, person_id))
         conn.execute("DELETE FROM locks WHERE person_id = ?", (person_id,))
         revoke_person_sessions(conn, person_id)

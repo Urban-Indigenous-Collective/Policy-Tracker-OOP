@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS people (
     name TEXT NOT NULL DEFAULT '',
     role TEXT NOT NULL DEFAULT 'reviewer' CHECK (role IN ('reviewer', 'admin')),
     rule_manager INTEGER NOT NULL DEFAULT 0,
+    is_owner INTEGER NOT NULL DEFAULT 0,
     is_uic INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'invited' CHECK (status IN ('invited', 'active', 'ended')),
     password_hash TEXT,
@@ -184,6 +185,13 @@ def _connect(path: Path) -> sqlite3.Connection:
     return conn
 
 
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Columns added after a database was first created."""
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(people)")}
+    if "is_owner" not in cols:
+        conn.execute("ALTER TABLE people ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 0")
+
+
 def init(path: Path | None = None) -> Path:
     path = path or config.db_path()
     key = str(path.resolve()) if path.exists() else str(path)
@@ -195,6 +203,7 @@ def init(path: Path | None = None) -> Path:
         try:
             conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript(SCHEMA)
+            _migrate(conn)
             conn.execute(
                 "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
                 (str(SCHEMA_VERSION),),

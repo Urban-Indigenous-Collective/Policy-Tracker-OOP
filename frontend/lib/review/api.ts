@@ -299,11 +299,12 @@ export const reviewApi = {
     call<Proposal>(`/proposals/${id}/decide`, { method: "POST", body }),
   undoDecision: (id: number) => call<Proposal>(`/proposals/${id}/undo`, { method: "POST" }),
 
-  people: () => call<{ people: PersonRow[]; canAppointRuleManagers: boolean }>("/people"),
+  people: () => call<{ people: PersonRow[]; canAppointRuleManagers: boolean; canManageOwners: boolean }>("/people"),
   invite: (body: { email: string; name: string; role: "reviewer" | "admin"; accessEnds: string | null }) =>
     call<{ ok: true; email: string }>("/people/invite", { method: "POST", body }),
   setRole: (id: number, role: "reviewer" | "admin") => call<{ ok: true }>(`/people/${id}/role`, { method: "POST", body: { role } }),
   setRuleManager: (id: number, on: boolean) => call<{ ok: true }>(`/people/${id}/rule-manager`, { method: "POST", body: { on } }),
+  setOwner: (id: number, on: boolean) => call<{ ok: true }>(`/people/${id}/owner`, { method: "POST", body: { on } }),
   endAccess: (id: number) => call<{ ok: true }>(`/people/${id}/end`, { method: "POST" }),
   cancelInvite: (id: number) => call<{ ok: true }>(`/people/${id}/cancel-invite`, { method: "POST" }),
   resendInvite: (id: number) => call<{ ok: true }>(`/people/${id}/resend`, { method: "POST" }),

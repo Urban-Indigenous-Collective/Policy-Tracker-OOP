@@ -32,6 +32,7 @@ export function People() {
   const { me, waterOn } = useReviewSession();
   const [rows, setRows] = useState<PersonRow[] | null>(null);
   const [canAppoint, setCanAppoint] = useState(false);
+  const [canOwners, setCanOwners] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
@@ -46,6 +47,7 @@ export function People() {
       const r = await reviewApi.people();
       setRows(r.people);
       setCanAppoint(r.canAppointRuleManagers);
+      setCanOwners(r.canManageOwners);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t load people.");
     }
@@ -92,8 +94,8 @@ export function People() {
 
   const ok = email.includes("@") && !busy;
   // Row actions: 40px pills; ending access or cancelling an invite is yellow (design).
-  const smallBtn = "uic-review-chip !min-h-10";
-  const dangerBtn = "uic-review-chip uic-review-chip-yellow !min-h-10";
+  const smallBtn = "uic-review-chip !min-h-10 whitespace-nowrap";
+  const dangerBtn = "uic-review-chip uic-review-chip-yellow !min-h-10 whitespace-nowrap";
 
   return (
     <WaterSection level={reviewWater.level.people} strength="calm" on={waterOn}>
@@ -156,13 +158,13 @@ export function People() {
             <span className="text-label-xs font-bold tracking-label">WHO CAN DO WHAT</span>
             <div className="grid grid-cols-1 items-start gap-x-7 gap-y-3 text-[length:var(--text-review-body)] leading-7 sm:grid-cols-[130px_minmax(0,1fr)] sm:gap-y-8">
               <span className="justify-self-start rounded-full bg-accent px-5 py-0.5 text-body-sm font-semibold leading-[22px]">Owner</span>
-              <span>Decides rule changes. Can’t be removed.{me.isOwner ? " That’s you." : ""}</span>
+              <span>Everything an admin can do, plus choosing rule managers and other owner admins. There’s always at least one.{me.isOwner ? " You’re one." : ""}</span>
               <span className="justify-self-start rounded-full border border-review-mint px-[19px] py-px text-body-sm font-semibold leading-[22px] text-review-mint">Admin</span>
-              <span>Invites people, makes reviewers admins and ends access. Also reviews and proposes rule changes.</span>
+              <span>Invites people, makes reviewers admins and ends access. Anyone with a UIC Google account is one. Also reviews and proposes rule changes.</span>
               <span className="justify-self-start rounded-full border border-[rgb(255_255_255/0.6)] px-[19px] py-px text-body-sm font-semibold leading-[22px]">Reviewer</span>
               <span>Reviews waves and proposes rule changes.</span>
               <span className="justify-self-start whitespace-nowrap rounded-full border border-review-yellow px-[19px] py-px text-body-sm font-semibold leading-[22px] text-review-yellow">Rule manager</span>
-              <span>Gets an email for every proposed rule change and can approve, edit or reject it. Only the owner can make someone a rule manager. Keep this list short.</span>
+              <span>Gets an email for every proposed rule change and can approve, edit or reject it. Owner admins choose them case by case. Keep this list short.</span>
             </div>
             <p className="m-0 border-t border-review-divider pt-7 text-[length:var(--text-body-md)] leading-6 text-muted">
               When someone leaves UIC and their Google account is turned off, their access here ends with it.
@@ -180,12 +182,12 @@ export function People() {
                 <thead>
                   <tr className="text-[length:var(--text-review-label-mobile)] tracking-label text-muted">
                     {[
-                      ["PERSON", "28%"],
-                      ["SIGNS IN WITH", "15%"],
-                      ["ROLE", "13%"],
-                      ["ACCESS", "17%"],
+                      ["PERSON", "25%"],
+                      ["SIGNS IN WITH", "14%"],
+                      ["ROLE", "12%"],
+                      ["ACCESS", "16%"],
                       ["LAST ACTIVE", "11%"],
-                      ["", "16%"],
+                      ["", "22%"],
                     ].map(([h, w], i) => (
                       <th key={i} scope="col" style={{ width: w }} className={`border-b border-review-divider px-5 py-[18px] align-bottom font-bold ${i === 0 ? "pl-7" : ""} ${i === 5 ? "pr-7" : ""}`}>
                         {h || <span className="sr-only">Actions</span>}
@@ -197,7 +199,9 @@ export function People() {
                   {rows.map((p, i) => {
                     const td = `px-5 py-[22px] align-middle text-[length:var(--text-review-field)] leading-6 ${i === rows.length - 1 ? "" : "border-b border-[rgb(255_255_255/0.06)]"}`;
                     const confirm = confirming?.id === p.id ? confirming.kind : null;
-                    const canManage = me.isAdmin && p.role !== "owner" && !p.isMe;
+                    // Admins manage everyone but owners; owner admins manage owners too, and their own
+                    // rule-manager and owner grants (the server keeps at least one owner).
+                    const canManage = me.isAdmin && (p.role !== "owner" || canOwners) && (!p.isMe || canOwners);
                     return (
                       <tr key={p.id}>
                         <th scope="row" className={`${td} pl-7 font-normal`}>
@@ -257,7 +261,7 @@ export function People() {
                                 </>
                               ) : (
                                 <>
-                                  {!p.automatic ? (
+                                  {!p.automatic && p.role !== "owner" && !p.isMe ? (
                                     <button type="button" disabled={busy} className={smallBtn} onClick={() => void act(() => reviewApi.setRole(p.id, p.role === "admin" ? "reviewer" : "admin"))}>
                                       {p.role === "admin" ? "Make reviewer" : "Make admin"}
                                     </button>
@@ -267,7 +271,12 @@ export function People() {
                                       {p.ruleManager ? "Remove rule manager" : "Make rule manager"}
                                     </button>
                                   ) : null}
-                                  {!p.automatic ? (
+                                  {canOwners && (p.role === "owner" || p.status === "active") ? (
+                                    <button type="button" disabled={busy} className={smallBtn} onClick={() => void act(() => reviewApi.setOwner(p.id, p.role !== "owner"))}>
+                                      {p.role === "owner" ? "Remove owner" : "Make owner"}
+                                    </button>
+                                  ) : null}
+                                  {!p.automatic && !p.isMe ? (
                                     <button type="button" className={dangerBtn} onClick={() => setConfirming({ id: p.id, kind: "end" })}>
                                       End access
                                     </button>

@@ -83,8 +83,7 @@ def create(me: Person, *, item_id: str, line: str, text: str, why: str, answer_i
         pid = int(cur.lastrowid)
         managers = rows(
             conn,
-            "SELECT email, name FROM people WHERE status = 'active' AND (rule_manager = 1 OR email = ?)",
-            (_owner(),),
+            "SELECT email, name FROM people WHERE status = 'active' AND rule_manager = 1",
         )
     p = detail(pid)
     for m in managers:
@@ -93,12 +92,6 @@ def create(me: Person, *, item_id: str, line: str, text: str, why: str, answer_i
         except Exception:  # noqa: BLE001 - the proposal is saved; mail is best effort
             logger.exception("review: rule change email failed for proposal %s", pid)
     return {"id": pid}
-
-
-def _owner() -> str:
-    from review import config
-
-    return config.owner_email()
 
 
 def _conflict(conn: sqlite3.Connection, p: dict[str, Any]) -> str:

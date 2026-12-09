@@ -45,16 +45,11 @@ def owner_email() -> str:
 
 
 def co_owner_emails() -> frozenset[str]:
-    """REVIEW_CO_OWNER_EMAILS (comma-separated): owner powers (invite admins, appoint rule
-    managers, decide rule changes) without the owner's rule-change emails. They get those only
-    if someone also makes them a rule manager."""
+    """REVIEW_CO_OWNER_EMAILS (comma-separated): more owner admins to seed alongside
+    REVIEW_OWNER_EMAIL. Seeding only happens while no owner admin is active (see
+    ``auth.ensure_owner``); after that, owners are managed on the People page."""
     raw = os.getenv("REVIEW_CO_OWNER_EMAILS") or ""
     return frozenset(e.strip().lower() for e in raw.replace(";", ",").split(",") if e.strip())
-
-
-def is_owner_email(email: str) -> bool:
-    e = (email or "").strip().lower()
-    return bool(e) and (e == owner_email() or e in co_owner_emails())
 
 
 def jwt_secret() -> str:

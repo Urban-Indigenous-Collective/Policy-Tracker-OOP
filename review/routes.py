@@ -485,6 +485,13 @@ def people_rule_manager(pid: int):
     return jsonify({"ok": True})
 
 
+@bp.post("/people/<int:pid>/owner")
+@signed_in(admin=True)
+def people_owner(pid: int):
+    people.set_owner(g.me, pid, bool(_body().get("on")))
+    return jsonify({"ok": True})
+
+
 @bp.post("/people/<int:pid>/end")
 @signed_in(admin=True)
 def people_end(pid: int):
