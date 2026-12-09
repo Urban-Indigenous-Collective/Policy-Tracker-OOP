@@ -21,6 +21,7 @@ export type CtaId =
   | "nav_policy_list"
   | "footer_connect"
   | "footer_about"
+  | "footer_review"
   | "footer_social"
   | "footer_learn_more"
   | "embed_dashboard";

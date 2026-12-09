@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { SiteTagManager } from "@/components/analytics/SiteTagManager";
 import { EmbedChromeProvider } from "@/components/embed/EmbedChromeContext";
 import { ContentBand } from "@/components/layout/ContentBand";
 import { ShellWidth } from "@/components/layout/ShellWidth";
@@ -20,6 +21,7 @@ export default function EmbedLayout({
 }) {
   return (
     <EmbedChromeProvider value={{ embed: true, linkTarget: "_self" }}>
+      <SiteTagManager />
       <main className="flex min-h-full flex-1 flex-col">
         <ShellWidth>
           <ContentBand>{children}</ContentBand>

@@ -295,6 +295,119 @@
   --height-footer-logo-h: 12.04875rem;
   --size-footer-social: 1.125rem;
   --size-footer-social-touch: 2.25rem;
+
+  /* ——— Review panel (signed-in review area) ———
+   * Source: "MMIP Tracker Review Panel" design canvas, Finals page.
+   * Handoff spec: session_exports/2026-12-09/review-panel/SPEC.md (local, git-ignored).
+   * Water behavior: .cursor/rules/review-water.mdc; canvas values in tokens.ts `reviewWater`. */
+  --color-review-mint: #7bedd8;
+  /* Link hover on review pages */
+  --color-review-link-hover: #5ecdb9;
+  /* Rule changes, the "Somewhat" answer and warnings */
+  --color-review-yellow: #f8cf4d;
+  /* Cards sit on the water: never put text on bare water */
+  --color-review-card: rgb(0 0 0 / 0.88);
+  --color-review-card-border: rgb(255 255 255 / 0.14);
+  /* See-through dark panel: sticky answer panel, mobile drawer, mobile rule sheet */
+  --color-review-glass: rgb(0 0 0 / 0.78);
+  /* Mobile bill screen: frosted layer under the scrolling bill text */
+  --color-review-frost: rgb(0 0 0 / 0.3);
+  --color-review-field: rgb(255 255 255 / 0.11);
+  /* Placeholder text in review fields (the browser default the design shows) */
+  --color-review-placeholder: #757575;
+  --color-review-divider: rgb(255 255 255 / 0.1);
+  /* Highlighted words inside a focus quote, and in the bill text */
+  --color-review-quote-mark: rgb(63 191 167 / 0.35);
+  /* Active focus quote / passage in the document: accent outline + this fill */
+  --color-review-focus-fill: rgb(63 191 167 / 0.08);
+  /* The rule line UIC's AI model cited, opened on a bill */
+  --color-review-cite-fill: rgb(63 191 167 / 0.16);
+  /* Chat with UIC's AI model */
+  --color-review-ai-fill: rgb(63 191 167 / 0.08);
+  --color-review-ai-border: rgb(63 191 167 / 0.5);
+  /* Line above "THE MODEL USED" inside the model's message */
+  --color-review-ai-divider: rgb(63 191 167 / 0.25);
+  /* About UIC's AI model: popover (desktop) and note (phones) */
+  --color-review-info: #0b0b0b;
+  --color-review-info-border: rgb(63 191 167 / 0.6);
+  /* Desktop "checking the rule" loader box, behind the rising water */
+  --color-review-checking-fill: rgb(63 191 167 / 0.06);
+  --color-review-you-fill: rgb(255 255 255 / 0.06);
+  --color-review-you-border: rgb(255 255 255 / 0.1);
+  /* Proposed wording inside a rule line (mint text, mint underline) */
+  --color-review-new-wording-fill: rgb(123 237 216 / 0.12);
+  --color-review-warning-border: rgb(248 207 77 / 0.6);
+  /* Water gradient ends, also used by the AI model's "checking" loader */
+  --color-review-water-deep: #1f7fae;
+  --color-review-water-abyss: #0b2f57;
+
+  --radius-review-card: 1.5rem;
+  --radius-review-panel: 1.25rem;
+  --radius-review-bubble: 1.125rem;
+  --radius-review-quote: 1rem;
+  --blur-review-glass: 16px;
+  --blur-review-frost: 14px;
+
+  /* Desktop page rhythm */
+  --spacing-review-page-top: 5.5rem;
+  /* Room below the last card so the water shows before the footer fade */
+  --spacing-review-page-bottom: 13.75rem;
+  --spacing-review-columns: 5rem;
+  --spacing-review-card-pad: 3rem;
+  --spacing-review-card-pad-mobile: 1.75rem;
+  --spacing-review-mobile-x: 1.25rem;
+  --height-review-water-fade: 11.25rem;
+
+  /* Type. Labels reuse --text-label-xs (12px) + --tracking-label (3px); 11px on mobile. */
+  --text-review-label-mobile: 0.6875rem;
+  /* Wave and page titles: Roboto Mono bold, accent */
+  --text-review-title: 2.25rem;
+  --leading-review-title: 2.75rem;
+  --text-review-title-mobile: 1.75rem;
+  --leading-review-title-mobile: 2.25rem;
+  /* Wave question ("Does an Indigenous voice have a seat?"): white, semibold */
+  --text-review-question: 1.25rem;
+  --leading-review-question: 2.125rem;
+  --text-review-question-sm: 1.125rem;
+  --leading-review-question-sm: 1.9375rem;
+  /* Page intro lines under titles: white, light */
+  --text-review-intro: 1.125rem;
+  --leading-review-intro: 1.9375rem;
+  /* Focus quotes: light */
+  --text-review-quote: 1.1875rem;
+  --leading-review-quote: 2.0625rem;
+  --text-review-quote-mobile: 1.0625rem;
+  --leading-review-quote-mobile: 1.8125rem;
+  --text-review-body: 1rem;
+  --leading-review-body: 1.75rem;
+  --text-review-doc: 0.9375rem;
+  --leading-review-doc: 1.6875rem;
+
+  /* Mobile answer drawer: springy open/close, 184px peek when closed */
+  --ease-review-drawer-open: cubic-bezier(0.25, 1.4, 0.45, 1);
+  --ease-review-drawer-close: cubic-bezier(0.3, 1.25, 0.55, 1);
+  --duration-review-drawer-open: 0.6s;
+  --duration-review-drawer-close: 0.42s;
+  --size-review-drawer-peek: 11.5rem;
+  /* The drawer runs 80px past the bottom edge so the overshoot never shows a gap */
+  --size-review-drawer-overshoot: 5rem;
+
+  /* Fields and buttons in the review area (all full pills) */
+  --height-review-field: 2.9375rem;
+  --height-review-choice: 3rem;
+  --height-review-chip: 2.5rem;
+  --spacing-review-btn-x: 3rem;
+  --spacing-review-btn-y: 1.125rem;
+  --text-review-field: 0.9375rem;
+  /* Answer chips: Yes teal/white text, Somewhat yellow/black, No white/black */
+  --color-review-tier-yes: #3fbfa7;
+  --color-review-tier-somewhat: #f8cf4d;
+  --color-review-tier-no: #ffffff;
+  --color-review-switch-off: rgb(255 255 255 / 0.25);
+  --color-review-outline: rgb(255 255 255 / 0.5);
+  --leading-review-bill-number: 4rem;
+  /* Sign-in screens: the water's dark sky */
+  --color-review-sky: #050b10;
 }
 
 @layer components {
@@ -794,4 +907,7 @@
       z-index: 120;
     }
   }
+
 }
+
+/* Review panel component classes live in review.css (imported after Tailwind). */

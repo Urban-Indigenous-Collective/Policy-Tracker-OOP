@@ -12,11 +12,14 @@ services:
     environment:
       # The discovery_data volume hides the image's data/instruments.json.
       INSTRUMENTS_REGISTRY_PATH: /app/registry/instruments.json
+      # Review panel database (people, sessions, locks, rule changes). Its own volume.
+      REVIEW_DB_PATH: /app/review_data/review.db
       INDIGENOUS_OVERRIDES_PATH: /app/registry/indigenous_ethnicity_overrides.json
       INDIGENOUS_ENRICHMENT_PATH: /app/registry/indigenous_ethnicity_enrichment.json
     volumes:
       - llm_cache:/app/cache
       - discovery_data:/app/data
+      - review_data:/app/review_data
       - ./data/instruments.json:/app/registry/instruments.json:ro
       - ./data/indigenous_ethnicity_overrides.json:/app/registry/indigenous_ethnicity_overrides.json:ro
       - ./data/indigenous_ethnicity_enrichment.json:/app/registry/indigenous_ethnicity_enrichment.json:ro
@@ -75,9 +78,12 @@ services:
       INSTRUMENTS_REGISTRY_PATH: /app/registry/instruments.json
       INDIGENOUS_OVERRIDES_PATH: /app/registry/indigenous_ethnicity_overrides.json
       INDIGENOUS_ENRICHMENT_PATH: /app/registry/indigenous_ethnicity_enrichment.json
+      # Nightly snapshot of the review panel database (review_db_backup job).
+      REVIEW_DB_PATH: /app/review_data/review.db
     volumes:
       - llm_cache:/app/cache
       - discovery_data:/app/data
+      - review_data:/app/review_data
       - ./data/instruments.json:/app/registry/instruments.json:ro
       - ./data/indigenous_ethnicity_overrides.json:/app/registry/indigenous_ethnicity_overrides.json:ro
       - ./data/indigenous_ethnicity_enrichment.json:/app/registry/indigenous_ethnicity_enrichment.json:ro
@@ -96,6 +102,9 @@ services:
         NEXT_PUBLIC_GTM_ID: ${NEXT_PUBLIC_GTM_ID:-GTM-59N7L9FD}
         # Client bundle inlines this at build time — must match runtime intent.
         NEXT_PUBLIC_STATE_SUBSCRIBE_ENABLED: ${NEXT_PUBLIC_STATE_SUBSCRIBE_ENABLED:-false}
+        # Review panel water (on unless "off"); read at build time.
+        NEXT_PUBLIC_REVIEW_WATER: ${NEXT_PUBLIC_REVIEW_WATER:-on}
+        NEXT_PUBLIC_REVIEW_WATER_DURING_BILLS: ${NEXT_PUBLIC_REVIEW_WATER_DURING_BILLS:-on}
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -125,3 +134,4 @@ services:
 volumes:
   llm_cache:
   discovery_data:
+  review_data:

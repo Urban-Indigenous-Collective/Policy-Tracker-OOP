@@ -1,5 +1,6 @@
 @import "../lib/design/tokens.css";
 @import "tailwindcss";
+@import "../lib/design/review.css";
 
 body {
   background: var(--color-background);

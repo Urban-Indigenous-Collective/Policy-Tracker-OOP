@@ -1,0 +1,468 @@
+/**
+ * Review panel component classes (signed-in review area).
+ *
+ * Imported in app/globals.css AFTER Tailwind, inside the utilities layer, with :where()
+ * selectors. Layer order puts utilities after preflight, so these beat its margin/padding/
+ * border reset; :where() keeps their specificity at zero, so any Tailwind utility on the same
+ * element (sm:/lg: variants included) still overrides them. Tokens: lib/design/tokens.css.
+ */
+@layer utilities {
+  /* Links and buttons: review pages use the accent, sign-in screens the mint. Zero specificity and
+     first in the file, so every component class below (buttons drawn as links) overrides them. */
+  :where(.uic-review-root a) {
+    color: var(--color-accent);
+  }
+
+  :where(.uic-review-root a:hover) {
+    color: var(--color-review-link-hover);
+  }
+
+  :where(.uic-review-signin a) {
+    color: var(--color-review-mint);
+  }
+
+  :where(.uic-review-signin a:hover) {
+    color: var(--color-foreground);
+  }
+
+  :where(.uic-review-root button:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  /* ——— Review panel ——— */
+  :where(.uic-review-card) {
+    border-radius: var(--radius-review-card);
+    border: 1px solid var(--color-review-card-border);
+    background-color: var(--color-review-card);
+  }
+
+  /* Sticky answer panel, mobile drawer and rule sheet. Flat: no gradient. */
+  :where(.uic-review-glass) {
+    border: 1px solid var(--color-review-card-border);
+    background-color: var(--color-review-glass);
+    -webkit-backdrop-filter: blur(var(--blur-review-glass));
+    backdrop-filter: blur(var(--blur-review-glass));
+  }
+
+  :where(.uic-review-frost) {
+    background-color: var(--color-review-frost);
+    -webkit-backdrop-filter: blur(var(--blur-review-frost));
+    backdrop-filter: blur(var(--blur-review-frost));
+  }
+
+  :where(.uic-review-label) {
+    font-size: var(--text-label-xs);
+    font-weight: var(--font-weight-bold);
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+
+  :where(.uic-review-title) {
+    font-family: var(--font-mono);
+    font-size: var(--text-review-title);
+    line-height: var(--leading-review-title);
+    font-weight: var(--font-weight-bold);
+    color: var(--color-accent);
+  }
+
+  :where(.uic-review-question) {
+    font-size: var(--text-review-question);
+    line-height: var(--leading-review-question);
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-foreground);
+  }
+
+  :where(.uic-review-intro) {
+    font-size: var(--text-review-intro);
+    line-height: var(--leading-review-intro);
+    font-weight: var(--font-weight-light);
+    color: var(--color-foreground);
+  }
+
+  :where(.uic-review-quote) {
+    font-size: var(--text-review-quote);
+    line-height: var(--leading-review-quote);
+    font-weight: var(--font-weight-light);
+  }
+
+  :where(.uic-review-quote-mark) {
+    border-radius: 2px;
+    padding: 0 2px;
+    background-color: var(--color-review-quote-mark);
+  }
+
+  :where(.uic-review-bubble-ai) {
+    border-radius: var(--radius-review-bubble);
+    border: 1px solid var(--color-review-ai-border);
+    background-color: var(--color-review-ai-fill);
+  }
+
+  :where(.uic-review-bubble-you) {
+    border-radius: var(--radius-review-bubble);
+    border: 1px solid var(--color-review-you-border);
+    background-color: var(--color-review-you-fill);
+  }
+
+  /* Water: wrapper + a layer pinned to the window (see .cursor/rules/review-water.mdc).
+   * overflow: clip, never hidden, or position: sticky stops working. */
+  :where(.uic-review-water-wrap) {
+    position: relative;
+    overflow: clip;
+  }
+
+  :where(.uic-review-water-layer) {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    margin-bottom: -100vh;
+    pointer-events: none;
+  }
+
+  :where(.uic-review-water-content) {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Eased fade to black above the footer, so the water never runs behind it */
+  :where(.uic-review-water-fade) {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--height-review-water-fade);
+    pointer-events: none;
+    background: linear-gradient(180deg, rgb(0 0 0 / 0) 0%, rgb(0 0 0 / 0.028) 10%, rgb(0 0 0 / 0.104) 20%, rgb(0 0 0 / 0.216) 30%, rgb(0 0 0 / 0.352) 40%, rgb(0 0 0 / 0.5) 50%, rgb(0 0 0 / 0.648) 60%, rgb(0 0 0 / 0.784) 70%, rgb(0 0 0 / 0.896) 80%, rgb(0 0 0 / 0.972) 90%, rgb(0 0 0) 100%);
+  }
+
+  :where(.uic-review-drawer) {
+    transition: transform var(--duration-review-drawer-open) var(--ease-review-drawer-open);
+  }
+
+  :where(.uic-review-drawer[data-state="closed"]) {
+    transition: transform var(--duration-review-drawer-close) var(--ease-review-drawer-close);
+  }
+
+  /* Primary action: accent pill, white 12px bold 3px-tracked caps */
+  :where(.uic-review-btn) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    padding: var(--spacing-review-btn-y) var(--spacing-review-btn-x);
+    border: 0;
+    border-radius: 9999px;
+    background-color: var(--color-accent);
+    color: var(--color-foreground);
+    font-size: var(--text-label-xs);
+    font-weight: var(--font-weight-bold);
+    line-height: normal;
+    letter-spacing: var(--tracking-label);
+    text-transform: uppercase;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  :where(.uic-review-btn:disabled),
+  :where(.uic-review-btn[aria-disabled="true"]) {
+    background-color: var(--color-review-field);
+    color: var(--color-muted);
+    cursor: default;
+  }
+
+  /* RULE CHANGES in the review nav: same pill, a little tighter */
+  :where(.uic-review-btn-nav) {
+    padding: 0.875rem 2rem;
+  }
+
+  /* WATER switch: 46×21 track, 17px knob */
+  :where(.uic-review-switch) {
+    position: relative;
+    display: inline-block;
+    width: 2.875rem;
+    height: 1.3125rem;
+    border-radius: 9999px;
+    background-color: var(--color-review-switch-off);
+    transition: background-color 0.2s;
+  }
+
+  :where(.uic-review-switch)::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 1.0625rem;
+    height: 1.0625rem;
+    border-radius: 9999px;
+    background-color: var(--color-foreground);
+    transition: left 0.2s;
+  }
+
+  :where([aria-checked="true"] > .uic-review-switch) {
+    background-color: var(--color-accent);
+  }
+
+  :where([aria-checked="true"] > .uic-review-switch)::after {
+    left: 1.6875rem;
+  }
+
+  /* Outlined: 1px border; call sites take 1px off the padding so heights match (design). */
+  :where(.uic-review-btn-outline) {
+    border: 1px solid var(--color-review-outline);
+    background-color: transparent;
+  }
+
+  /* Text fields on dark cards */
+  /* Review fields: no border, browser placeholder colour and focus ring, as the design draws them */
+  :where(.uic-review-field) {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: var(--height-review-field);
+    border: 0;
+    border-radius: 9999px;
+    background-color: var(--color-review-field);
+    color: var(--color-foreground);
+    padding: 0 1.5rem;
+    font-size: var(--text-review-field);
+    font-weight: var(--font-weight-light);
+    cursor: text;
+  }
+
+  :where(textarea.uic-review-field) {
+    border-radius: var(--radius-review-bubble);
+    padding: 0.875rem 1.25rem;
+    line-height: 1.5rem;
+    resize: vertical;
+  }
+
+  /* Tailwind's preflight would make placeholders 50% white; the design keeps the browser grey */
+  :where(.uic-review-field)::placeholder {
+    color: var(--color-review-placeholder);
+  }
+
+  /* Sign-in screens: a 1px clear border that turns accent on focus, softer placeholder */
+  :where(.uic-review-signin .uic-review-field) {
+    min-height: calc(var(--height-review-field) + 2px);
+    border: 1px solid transparent;
+  }
+
+  :where(.uic-review-signin .uic-review-field)::placeholder {
+    color: rgb(255 255 255 / 0.5);
+  }
+
+  :where(.uic-review-signin .uic-review-field:focus) {
+    outline: none;
+    border-color: var(--color-accent);
+  }
+
+  /* Sign-in screens: the still water behind the moving one */
+  :where(.uic-review-signin-sky) {
+    background: linear-gradient(180deg, var(--color-review-sky) 0%, var(--color-review-sky) 46%, var(--color-review-mint) 52%, var(--color-accent) 62%, var(--color-review-water-deep) 80%, var(--color-review-water-abyss) 100%);
+  }
+
+  /* Sign-in outline buttons turn accent on hover */
+  :where(.uic-review-signin .uic-review-btn-outline:hover) {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+
+  /* Yes / Somewhat / No. Outline until chosen, then filled. */
+  :where(.uic-review-choice) {
+    min-height: var(--height-review-choice);
+    min-width: 8rem;
+    padding: 0 1.625rem;
+    border: 1px solid var(--tier);
+    border-radius: 9999px;
+    background-color: transparent;
+    color: var(--tier);
+    font-size: var(--text-review-field);
+    font-weight: var(--font-weight-semibold);
+    line-height: normal;
+    cursor: pointer;
+  }
+
+  :where(.uic-review-choice[aria-pressed="true"]) {
+    background-color: var(--tier);
+    color: var(--tier-ink);
+  }
+
+  .uic-review-tier-yes { --tier: var(--color-review-tier-yes); --tier-ink: var(--color-foreground); }
+  .uic-review-tier-somewhat { --tier: var(--color-review-tier-somewhat); --tier-ink: var(--color-background); }
+  .uic-review-tier-no { --tier: var(--color-review-tier-no); --tier-ink: var(--color-background); }
+  .uic-review-tier-new { --tier: var(--color-review-mint); --tier-ink: var(--color-background); }
+
+  /* Filled tier label in rule lines */
+  :where(.uic-review-tier-pill) {
+    display: inline-block;
+    justify-self: start;
+    align-self: start;
+    padding: 0.125rem 1.25rem;
+    border-radius: 9999px;
+    background-color: var(--tier);
+    color: var(--tier-ink);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-semibold);
+    line-height: 1.375rem;
+    white-space: nowrap;
+  }
+
+  /* Small outlined pill button (Expand, citations, row actions) */
+  :where(.uic-review-chip) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.125rem;
+    padding: 0 1rem;
+    border: 1px solid var(--color-review-outline);
+    border-radius: 9999px;
+    background: transparent;
+    color: var(--color-foreground);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-semibold);
+    line-height: normal;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  /* Expand / Collapse on the bill's rule box: 32px, 12px text */
+  :where(.uic-review-chip-sm) {
+    min-height: 2rem;
+    font-size: var(--text-label-xs);
+  }
+
+  /* Citation buttons in the mobile drawer: 32px, 12px text */
+  :where(.uic-review-chip-xs) {
+    min-height: 2rem;
+    padding: 0 0.75rem;
+    font-size: var(--text-label-xs);
+  }
+
+  :where(.uic-review-chip-accent) {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+
+  :where(.uic-review-chip-yellow) {
+    border-color: var(--color-review-yellow);
+    color: var(--color-review-yellow);
+  }
+
+  /* Sign-in card logo: the square logo asset cropped to its artwork (88×109) */
+  :where(.uic-review-logo-crop) {
+    position: relative;
+    display: block;
+    flex-shrink: 0;
+    width: 5.5rem;
+    height: 6.8125rem;
+    overflow: hidden;
+  }
+
+  /* Same crop as the footer logo (the asset has wide transparent padding) */
+  :where(.uic-review-logo-crop img) {
+    position: absolute;
+    max-width: none;
+    width: var(--footer-logo-crop-width);
+    height: var(--footer-logo-crop-height);
+    left: var(--footer-logo-crop-left);
+    top: var(--footer-logo-crop-top);
+  }
+
+  /* Root of every review screen: the design canvas uses the browser's normal line-height,
+   * not Tailwind's 1.5, so labels and blocks sit where the designs put them. */
+  :where(.uic-review-root) {
+    line-height: normal;
+  }
+
+  /* Bill number on review screens: uic-bill-number with the design's 64px line */
+  :where(.uic-review-bill-number) {
+    line-height: var(--leading-review-bill-number);
+  }
+
+  /* Document pane: heading lines (all caps), the title, and the italic subtitle, centered */
+  :where(.uic-review-doc-head) {
+    text-align: center;
+    font-family: var(--font-roboto);
+    font-size: 0.8125rem;
+    font-weight: var(--font-weight-semibold);
+    letter-spacing: 0.05em;
+    color: var(--color-muted);
+  }
+
+  :where(.uic-review-doc-title) {
+    text-align: center;
+    font-size: 1.0625rem;
+    font-weight: var(--font-weight-semibold);
+    color: var(--color-foreground);
+  }
+
+  :where(.uic-review-doc-subtitle) {
+    text-align: center;
+    font-style: italic;
+  }
+
+  @media (max-width: 767px) {
+    :where(.uic-review-doc-head) {
+      font-size: var(--text-review-label-mobile);
+      letter-spacing: 0.06em;
+    }
+
+    :where(.uic-review-doc-title) {
+      font-size: var(--text-review-body);
+    }
+  }
+
+  /* Footer REVIEW pill inside the review area: you are here */
+  .uic-footer-nav-pill.uic-footer-nav-pill--current {
+    border-color: var(--color-accent);
+    color: var(--color-accent);
+  }
+
+  /* "Checking the rule" loader: water rising in the box */
+  :where(.uic-review-fill) {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 0;
+    background: linear-gradient(90deg, var(--color-accent), var(--color-review-water-deep));
+    animation: uic-review-rise 1.8s ease-in-out forwards;
+  }
+
+  :where(.uic-review-fill)::before {
+    content: "";
+    position: absolute;
+    top: -7px;
+    left: -40px;
+    right: -40px;
+    height: 14px;
+    background: radial-gradient(ellipse at 50% 100%, var(--color-accent) 58%, transparent 61%) 0 0 / 40px 14px repeat-x;
+    animation: uic-review-crest 1.1s linear infinite;
+  }
+
+  /* Mobile loader: the water rises with no crest */
+  :where(.uic-review-fill-flat)::before {
+    content: none;
+  }
+
+  @keyframes uic-review-rise {
+    to { height: 100%; }
+  }
+
+  @keyframes uic-review-crest {
+    to { transform: translateX(40px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :where(.uic-review-drawer), :where(.uic-review-drawer[data-state="closed"]) {
+      transition: none;
+    }
+
+    :where(.uic-review-fill) {
+      animation: none;
+      height: 60%;
+    }
+
+    :where(.uic-review-fill)::before {
+      animation: none;
+    }
+  }
+}

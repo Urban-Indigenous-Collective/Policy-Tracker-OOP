@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 import { trackCtaClick } from "@/lib/analytics/events";
 
@@ -9,6 +10,7 @@ const UIC_ORIGIN = "https://urbanindigenouscollective.org";
 export const FOOTER_LINKS = {
   connect: `${UIC_ORIGIN}/connect`,
   about: UIC_ORIGIN,
+  review: "/review",
 } as const;
 
 const SOCIAL_LINKS = [
@@ -35,6 +37,8 @@ const SOCIAL_LINKS = [
 ] as const;
 
 export function FooterNavPills() {
+  // Outlined like the others on public pages; accent inside the review area (you are here).
+  const inReview = (usePathname() ?? "").startsWith("/review");
   return (
     <div className="flex flex-wrap gap-footer-pill-gap">
       <Link
@@ -63,6 +67,22 @@ export function FooterNavPills() {
       >
         ABOUT US
       </Link>
+      {/* A full page load, not client navigation: the review area runs without the
+          public site's Tag Manager. */}
+      <a
+        href={FOOTER_LINKS.review}
+        aria-current={inReview ? "page" : undefined}
+        className={`uic-footer-nav-pill shrink-0 border border-footer-pill-border uppercase${inReview ? " uic-footer-nav-pill--current" : ""}`}
+        onClick={() =>
+          trackCtaClick({
+            ctaId: "footer_review",
+            label: "REVIEW",
+            url: FOOTER_LINKS.review,
+          })
+        }
+      >
+        REVIEW
+      </a>
     </div>
   );
 }

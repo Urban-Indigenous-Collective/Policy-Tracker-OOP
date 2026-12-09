@@ -19,6 +19,24 @@ const nextConfig: NextConfig = {
     // marketing site, etc.). Full app routes keep default framing protection.
     return [
       {
+        // Signed-in review area: never indexed, and links in it never leak the URL
+        // (invite and reset links carry one-time tokens).
+        source: "/review/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+      {
+        source: "/review",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
+      {
         source: "/embed/:path*",
         headers: [
           {

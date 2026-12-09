@@ -65,6 +65,55 @@ Single source of truth for the reusable design system:
 | Metadata rows | Same grid with `uic-bill-detail-grid--meta`; `uic-bill-meta-label` / `uic-bill-meta-body` (18 / 31) |
 | Search | `--size-bill-search` (18px) accent icon linking to the official overview |
 
-## Phase gate
+## Review panel (signed-in review area)
 
-Phase 2 (Flask API) should only add data wiring — **not** new hardcoded colors or one-off spacing. New pages (state, bill) consume these tokens from day one.
+Source: the "MMIP Tracker Review Panel" design canvas, Finals page. Handoff spec:
+`session_exports/2026-12-09/review-panel/SPEC.md` (local, git-ignored). Water rules:
+`.cursor/rules/review-water.mdc`. Use these tokens and classes; don't copy raw values out of the
+mock files. The tokens live in `tokens.css`; the `uic-review-*` classes live in
+[`lib/design/review.css`](../lib/design/review.css), imported after Tailwind inside `@layer utilities` with
+`:where()` selectors. That beats preflight's margin/padding/border reset (which is what the earlier
+`@layer components` placement lost to), and keeps them at zero specificity, so a plain utility on the same
+element overrides them (`px-8`, `lg:pb-[52px]`). Keep `-webkit-backdrop-filter` before `backdrop-filter`:
+the CSS pipeline keeps only the last of the pair.
+
+| Token / class | Value |
+|--------|--------|
+| `uic-review-card` | Content card on the water: `--color-review-card` (black 88%), 1px `--color-review-card-border` (white 14%), `--radius-review-card` (24px). Rounded on purpose, unlike the public site's square panels. |
+| `uic-review-glass` | Sticky answer panel, mobile drawer and rule sheet: `--color-review-glass` (black 78%) + `--blur-review-glass` (16px). Flat, no gradient. |
+| `uic-review-frost` | Mobile bill screen text layer over the water: `--color-review-frost` (black 30%) + `--blur-review-frost` (14px) |
+| `uic-review-label` | 12px bold, 3px tracking, uppercase, muted (11px on mobile: `--text-review-label-mobile`). Labels go inside the card they label, never on bare water. |
+| `uic-review-title` | Wave and page titles: Roboto Mono bold 36 / 44, accent (28 / 36 on mobile) |
+| `uic-review-question` | Wave question: white, semibold, 20 / 34 (18 / 31 on bill screens: `--text-review-question-sm`) |
+| `uic-review-intro` | Intro line under page titles: white, light, 18 / 31 |
+| `uic-review-quote` + `uic-review-quote-mark` | Focus quotes: light 19 / 33 (17 / 29 on mobile); highlighted words `--color-review-quote-mark` (accent 35%) |
+| Active quote / passage | 1px accent outline + `--color-review-focus-fill` (accent 8%) |
+| `uic-review-bubble-ai` / `-you` | Chat with UIC's AI model: accent 8% fill + accent 50% border; reviewer: white 6% fill + white 10% border; `--radius-review-bubble` (18px) |
+| Bill number | Reuse `uic-bill-number` (Roboto Mono SemiBold 55px, 0.3em, accent) |
+| Colors | `--color-review-mint` #7bedd8, `--color-review-yellow` #f8cf4d (rule changes, Somewhat, warnings), `--color-review-field` (inputs, white 11%), `--color-review-new-wording-fill`, `--color-review-warning-border` |
+| Buttons and chips | Full pills (`rounded-full`); primary is accent with white 12px bold 3px-tracked text |
+| Page rhythm | `--spacing-review-page-top` (88px), `--spacing-review-page-bottom` (220px, room for the water), `--spacing-review-columns` (80px), `--spacing-review-card-pad` (48px; 28px on mobile) |
+| Water | `uic-review-water-wrap` (`overflow: clip`), `uic-review-water-layer` (pinned to the window), `uic-review-water-content`, `uic-review-water-fade` (180px eased fade above the footer). Canvas values and the surface formula: `reviewWater` and `reviewWaterSurfaceY()` in `lib/design/tokens.ts`. |
+| `uic-review-drawer` | Mobile answer drawer spring: open `--ease-review-drawer-open` 0.6s, close `--ease-review-drawer-close` 0.42s; 184px peek (`--size-review-drawer-peek`); runs 80px past the bottom edge (`--size-review-drawer-overshoot`). No transition under reduced motion. |
+| `uic-review-btn` / `-outline` | Primary accent pill (12px bold, 3px tracking, caps); outline variant on `--color-review-outline`. Disabled = field fill, muted text. Padding `--spacing-review-btn-y` / `-x`. |
+| `uic-review-field` | Inputs and textareas: `--color-review-field`, full pill, `--height-review-field` (47px), 15px light, no border; browser focus ring (sign-in fields differ, see `uic-review-signin`) |
+| `uic-review-choice` + `uic-review-tier-*` | Yes / Somewhat / No / new-line chips: outline in the tier color, filled when `aria-pressed`. Tiers: `--color-review-tier-yes` (accent, white text), `-somewhat` (yellow, black), `-no` (white, black); new line uses mint |
+| `uic-review-tier-pill` | Filled tier label in the rule's lines |
+| `uic-review-chip` (`-accent`, `-yellow`) | Small outlined pill: Expand, citation buttons, row actions, "Propose a rule change" |
+| `uic-review-fill` | "Checking the rule" loader: accent-to-deep fill rising in its box, with a wave crest sliding along its top; still at 60% under reduced motion |
+| `uic-footer-nav-pill--current` | Footer REVIEW pill inside the review area (accent outline and text, "you are here") |
+| `uic-review-logo-crop` | Sign-in card logo: the square logo asset cropped to its artwork, 88×109 |
+| `uic-review-root` | Root of every review screen: `line-height: normal`, as the design canvas renders (Tailwind's preflight sets 1.5) |
+| `uic-review-bill-number` | With `uic-bill-number`: the design's 64px line (`--leading-review-bill-number`) |
+| `uic-review-doc-head` / `-title` / `-subtitle` | Document pane: all-caps heading lines (Roboto 13px semibold, 0.05em, muted; 11px on mobile), the title (17px semibold white; 16px on mobile), the italic subtitle, all centered |
+| `uic-review-chip-sm` / `-xs` | Expand / Collapse (32px, 12px) and the mobile drawer's citation buttons (32px, 12px, 12px padding) |
+| `--color-review-sky` | Sign-in screens: dark sky above the full-screen water (#050b10) |
+| `uic-review-signin` | Sign-in screens: fields get a 1px clear border that turns accent on focus and 50% white placeholders; links mint, white on hover; outlined buttons turn accent on hover |
+| `uic-review-signin-sky` | Sign-in: the still gradient of the water behind the moving canvas (a 24% black veil sits on top) |
+| `uic-review-fill-flat` | Mobile "checking the rule" loader: the rising fill without the crest |
+| Links on review pages | Accent, `--color-review-link-hover` (#5ecdb9) on hover; zero specificity, so component classes win |
+| `--color-review-placeholder` | Review field placeholders: the browser grey the design shows (#757575) |
+| `--color-review-checking-fill` | Desktop checking loader box (accent 6%) |
+| `--color-review-cite-fill` | Rule line the model cited, opened on a bill (accent 16%, accent outline 4px out) |
+| `--color-review-ai-divider` | Line above "THE MODEL USED" in the model's message (accent 25%) |
+| `--color-review-info` / `-border` | About UIC's AI model: popover on desktop (320px, shadow 0 12px 32px black 60%), note under the step on phones (#0b0b0b, accent 60%) |

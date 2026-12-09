@@ -2,7 +2,27 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
+
 import pytest
+
+# Review panel: importing app.py registers the review blueprint, which opens its SQLite
+# database. Point it at a throwaway file and keep the model, Airtable and mail local, before
+# app.py's load_dotenv() can fill these from the developer's .env.
+_REVIEW_TMP = tempfile.mkdtemp(prefix="review-test-")
+os.environ["REVIEW_DB_PATH"] = os.path.join(_REVIEW_TMP, "review.db")
+os.environ["REVIEW_MODEL"] = "stub"
+os.environ["REVIEW_MODEL_SYNC"] = "1"
+os.environ["REVIEW_WAVE_SOURCE"] = "fixture"
+os.environ["REVIEW_AIRTABLE_ANSWERS"] = "off"
+os.environ["REVIEW_DEV_OUTBOX"] = ""
+os.environ["REVIEW_MAIL_PROVIDER"] = ""
+os.environ["REVIEW_OWNER_EMAIL"] = "owner@urbanindigenouscollective.org"
+os.environ["REVIEW_JWT_SECRET"] = "test-secret-" + "x" * 40
+os.environ["REVIEW_GOOGLE_CLIENT_ID"] = ""
+os.environ["REVIEW_GOOGLE_CLIENT_SECRET"] = ""
+os.environ["REVIEW_PUBLIC_ORIGIN"] = "http://localhost:3000"
 
 
 @pytest.fixture(autouse=True)

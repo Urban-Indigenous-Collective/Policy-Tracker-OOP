@@ -22,8 +22,10 @@ process_lock = threading.Lock()
 load_dotenv()
 
 from public_api import register_public_api
+from review import register_review_api
 
 register_public_api(app)
+register_review_api(app)
 
 legiscan_key = os.getenv("LEGISCAN_KEY")
 main_app = MainApplication(legiscan_key)

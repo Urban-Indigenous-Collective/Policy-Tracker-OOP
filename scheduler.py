@@ -397,6 +397,27 @@ def run_nightly_pipeline():
         logger.info("Nightly pipeline finished")
 
 
+def run_review_db_backup_job():
+    """Nightly online snapshot of the review panel's SQLite database (people, sessions,
+    locks, rule-change proposals, pending pushback). Kept in the review_data volume; copy
+    them off the host with deploy/backup_review_db.sh."""
+    try:
+        from pathlib import Path
+
+        from review import config as review_config
+        from review.db import backup
+
+        db = review_config.db_path()
+        if not db.exists():
+            logger.info("Review DB backup: no database at %s yet; skipping", db)
+            return
+        dest_dir = Path(os.getenv("REVIEW_DB_BACKUP_DIR") or (db.parent / "backups"))
+        dest = backup(dest_dir)
+        logger.info("Review DB backup written: %s", dest)
+    except Exception:
+        logger.exception("Review DB backup failed")
+
+
 def _add_cron_job(scheduler, job_id, func, cron_expr, tz):
     parts = cron_expr.split()
     if len(parts) != 5:
@@ -467,6 +488,15 @@ def main():
             max_instances=1,
             coalesce=True,
             replace_existing=True,
+        )
+
+    if _env_flag("REVIEW_DB_BACKUP_ENABLED", "true"):
+        _add_cron_job(
+            scheduler,
+            "review_db_backup",
+            run_review_db_backup_job,
+            os.getenv("REVIEW_DB_BACKUP_CRON", "15 3 * * *"),
+            tz,
         )
 
     if _env_flag("INDIGENOUS_DB_REFRESH_ENABLED", "false"):

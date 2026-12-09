@@ -137,7 +137,7 @@ def test_main_registers_single_nightly_pipeline_cron():
                     scheduler.main()
 
     cron_job_ids = [call.args[1] for call in mock_add_cron.call_args_list]
-    assert cron_job_ids == ["nightly_pipeline", "slack_summary", "monthly_digest"]
+    assert cron_job_ids == ["nightly_pipeline", "slack_summary", "monthly_digest", "review_db_backup"]
     assert "discovery" not in cron_job_ids
     assert "validation_refresh" not in cron_job_ids
     assert "status_refresh" not in cron_job_ids
