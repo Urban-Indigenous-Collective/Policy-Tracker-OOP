@@ -13,12 +13,17 @@ export function SignInFrame({ children }: { children: React.ReactNode }) {
   // iOS 26 Safari fills the strip under the home indicator, the fade behind its floating bar
   // and the status-bar strip with the body's background colour (not page content). Use the deep
   // water's colour while sign-in is open, so the water fades into it instead of into black.
+  // The page is exactly one screen tall, but iOS still lets it be pulled and spring back, which
+  // slides the water up and shows empty page below it; switch that bounce off too.
   useEffect(() => {
+    const html = document.documentElement;
     const body = document.body;
-    const before = body.style.backgroundColor;
+    const before = [body.style.backgroundColor, html.style.overscrollBehavior, body.style.overscrollBehavior];
     body.style.backgroundColor = "var(--color-review-signin-edge)";
+    html.style.overscrollBehavior = "none";
+    body.style.overscrollBehavior = "none";
     return () => {
-      body.style.backgroundColor = before;
+      [body.style.backgroundColor, html.style.overscrollBehavior, body.style.overscrollBehavior] = before;
     };
   }, []);
   return (
