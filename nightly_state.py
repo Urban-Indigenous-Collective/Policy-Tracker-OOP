@@ -78,6 +78,14 @@ def items_log_path() -> Path:
     return data_dir() / "nightly_vote_items.jsonl"
 
 
+def started_path() -> Path:
+    return data_dir() / "nightly_vote_started.json"
+
+
+def held_texts_dir() -> Path:
+    return data_dir() / "nightly_vote_texts"
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -336,3 +344,60 @@ def source_changed_records(db_path: str) -> set[str]:
         return set()
     finally:
         conn.close()
+
+
+# --- for the portal while a night runs, and for its "needs a person" view ------------------
+
+
+def mark_started(night: str, request_ids: list[str]) -> None:
+    """Written by prepare-wave on a real run: the requests tonight read. A request listed here
+    can no longer be taken back (its cancel would arrive too late), even before the night
+    finishes and records it in requests_done."""
+    path = started_path()
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"night": night, "started_at": _now(), "requests_seen": list(request_ids)}, indent=1), encoding="utf-8")
+    tmp.replace(path)
+
+
+def request_taken(request_id: str) -> bool:
+    """True once a night has read this request: it can't be cancelled any more."""
+    if request_id in (load_state().get("requests_done") or {}):
+        return True
+    try:
+        started = json.loads(started_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    return request_id in (started.get("requests_seen") or [])
+
+
+def save_held_texts(close_dir: Path, record_ids: list[str]) -> None:
+    """Keep the document text the explanation pass checked against, for each row held for an
+    explanation fix, so the portal re-checks edits against the same text. Rows no longer held
+    lose theirs."""
+    out = held_texts_dir()
+    out.mkdir(parents=True, exist_ok=True)
+    keep = set()
+    for rid in record_ids:
+        if not _REC.match(rid or ""):
+            continue
+        src = Path(close_dir) / "texts" / f"{rid}.json"
+        if src.exists():
+            tmp = out / f"{rid}.json.tmp"
+            tmp.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+            tmp.replace(out / f"{rid}.json")
+            keep.add(f"{rid}.json")
+    for f in out.glob("rec*.json"):
+        if f.name not in keep:
+            f.unlink()
+
+
+def held_source_text(record_id: str) -> str | None:
+    """The text the explanation pass checked quotes against (primary plus related context,
+    as ``explain`` joins them), or None when the job kept none for this row."""
+    if not _REC.match(record_id or ""):
+        return None
+    try:
+        texts = json.loads((held_texts_dir() / f"{record_id}.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return f"{texts.get('primary') or ''}\n{texts.get('related') or ''}"

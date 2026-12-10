@@ -52,6 +52,8 @@ def main() -> int:
         with open(ns.items_log_path(), "a", encoding="utf-8") as handle:
             for line in log:
                 handle.write(json.dumps(line) + "\n")
+        if args.close_dir:
+            ns.save_held_texts(Path(args.close_dir), [h["record_id"] for h in closed.get("held") or [] if h.get("kind") == "explanation"])
     else:
         (rd / "dry-run-results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     wave = results["wave"]
