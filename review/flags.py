@@ -358,7 +358,7 @@ def _claim(fid: int, me: Person) -> Claim:
         status = pending_status(prior["record_id"])
     except Exception as exc:  # noqa: BLE001 - can't tell what the earlier write did: let go and say so
         logger.exception("review flags: couldn't read %s while taking over flag %s", prior["record_id"], fid)
-        _release(fid, claim)
+        _release(fid, claim, to_queue=True)
         raise ReviewError("airtable", AIRTABLE_DOWN, 502) from exc
     if status == REVIEW_STATUS_REJECTED:
         with transaction() as conn:
@@ -371,12 +371,14 @@ def _claim(fid: int, me: Person) -> Claim:
     return claim
 
 
-def _release(fid: int, claim: Claim) -> None:
+def _release(fid: int, claim: Claim, *, to_queue: bool = False) -> None:
     """Give a claim back after a failed write: a reviewer's flag waits again, a rule manager's
-    own flag is withdrawn. Only while the claim is still this one."""
+    own flag is withdrawn. ``to_queue``: when an earlier write may have landed (a takeover
+    that couldn't read the row), every flag waits in the queue rather than going back to its
+    waves. Only while the claim is still this one."""
     with transaction() as conn:
         f = _get(conn, fid)
-        if f["direct"]:
+        if f["direct"] and not to_queue:
             conn.execute(
                 "UPDATE flags SET status = 'withdrawn' WHERE id = ? AND status = 'deciding' AND decided_by = ? AND decided_at = ?",
                 (fid, *claim),
