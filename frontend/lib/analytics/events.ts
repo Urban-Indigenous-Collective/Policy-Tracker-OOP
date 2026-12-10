@@ -13,7 +13,9 @@ export type SubscribeSource = "state_drawer" | "policy_list";
 export type OutboundLinkType =
   | "bill_text"
   | "optional_link"
-  | "bill_overview";
+  | "bill_overview"
+  | "archived_copy"
+  | "original_file";
 
 export type CtaId =
   | "donate"
