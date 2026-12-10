@@ -8,7 +8,7 @@ import { useReviewSession } from "@/components/review/ReviewSession";
 import { WaterSection } from "@/components/review/ReviewWater";
 import { Label, TierPill } from "@/components/review/ui";
 import { reviewWater } from "@/lib/design/tokens";
-import { reviewApi, type Holding, type HoldingRow, type NightlyExplanation, type NightlyNote, type NightlyParked, type NightlyView, type Tier } from "@/lib/review/api";
+import { reviewApi, type Bar, type Holding, type HoldingRow, type NightlyExplanation, type NightlyNote, type NightlyParked, type NightlyView, type Tier } from "@/lib/review/api";
 
 /** Nightly → "Last night" (G3; G4 and G9 add the holding list and the 95% bar). Follows
  * designs/GapsNightly.dc.html: a summary first, then one card per document that needs a person,
@@ -348,13 +348,14 @@ function HoldingRowView({ r, onChanged }: { r: HoldingRow; onChanged: () => Prom
   );
 }
 
-function HoldingList({ holding, onChanged }: { holding: Holding; onChanged: () => Promise<void> }) {
+function HoldingList({ holding, bar, onChanged }: { holding: Holding; bar: Bar | null; onChanged: () => Promise<void> }) {
   const [all, setAll] = useState(false);
   const rows = all ? holding.rows : holding.rows.slice(0, FIRST_ROWS);
   const more = holding.rows.length - rows.length;
   return (
     <section id="holding" aria-label="Waiting to publish on their own" className="flex scroll-mt-10 flex-col gap-7">
       <Label>WAITING TO PUBLISH ON THEIR OWN · {holding.total}</Label>
+      {bar ? <BarCard bar={bar} /> : null}
       {holding.error ? <p className={BODY}>{holding.error}</p> : null}
       {holding.rows.length ? (
         <div className="uic-review-card overflow-clip">
@@ -389,6 +390,86 @@ function HoldingList({ holding, onChanged }: { holding: Holding; onChanged: () =
   );
 }
 
+const pct = (x: number | null) => (x === null ? "—" : `${Math.round(x * 100)}%`);
+/** Position on the bar's 80–100% scale (below 80 sits at the left edge). */
+const at = (x: number) => `${Math.max(0, Math.min(1, (x - 0.8) / 0.2)) * 100}%`;
+const TYPE_PLURAL: Record<string, string> = { bill: "bills", resolution: "resolutions", press_release: "press releases", other: "other" };
+
+function BarCard({ bar }: { bar: Bar }) {
+  const [showMisses, setShowMisses] = useState(false);
+  const o = bar.overall;
+  if (!o.answers) {
+    return (
+      <section aria-label="The 95% bar" className={`${CARD} !gap-4`}>
+        <span className={`${LABEL} text-muted`}>THE {pct(bar.bar)} BAR</span>
+        <p className={BODY}>
+          No agreed answers have been checked blind yet. Full reviews in the waves build this up: each one compares a reviewer’s first answer with the answer every version agreed on.
+        </p>
+      </section>
+    );
+  }
+  const types = Object.entries(bar.byType);
+  return (
+    <section aria-label="The 95% bar" className={CARD}>
+      <div className="flex flex-col gap-[18px]">
+        <span className={`${LABEL} text-muted`}>THE {pct(bar.bar)} BAR</span>
+        <h2 className="m-0 text-[22px] font-semibold leading-[32px] lg:text-[28px] lg:leading-[40px]">Agreed answers are right {pct(o.accuracy)} of the time so far</h2>
+        <span className="text-[13px] font-semibold leading-[22px] text-muted">
+          {o.correct} of {o.answers} checked blind · {o.proven ? "proven" : "not proven yet"}
+        </span>
+      </div>
+      <div className="flex flex-col gap-2.5">
+        <div role="img" aria-label={`Rate ${pct(o.accuracy)}; 95% sure it’s between ${pct(o.low)} and ${pct(o.high)}; the bar is ${pct(bar.bar)}.`} className="relative h-3.5 rounded-[7px] bg-[rgb(255_255_255/0.11)]">
+          <div className="absolute inset-y-0 rounded-[7px] bg-[rgb(63_191_167/0.35)]" style={{ left: at(o.low), right: `calc(100% - ${at(o.high)})` }} />
+          <div className="absolute -inset-y-1.5 w-0.5 bg-review-yellow" style={{ left: at(bar.bar) }} />
+          {o.accuracy !== null ? <div className="absolute top-0 size-3.5 -translate-x-1/2 rounded-full bg-accent" style={{ left: at(o.accuracy) }} /> : null}
+        </div>
+        <div aria-hidden="true" className="relative h-[18px] font-mono text-label-xs font-bold text-muted">
+          <span className="absolute left-0">{o.low < 0.8 ? "≤80%" : "80%"}</span>
+          <span className="absolute left-1/2 -translate-x-1/2">90%</span>
+          <span className="absolute -translate-x-1/2 text-review-yellow" style={{ left: at(bar.bar) }}>
+            {pct(bar.bar)}
+          </span>
+          <span className="absolute right-0">100%</span>
+        </div>
+        <p className="m-0 mt-2.5 text-[13px] leading-[22px] text-muted">
+          The dot is the rate so far. The band is where the true rate sits, 95% sure. The yellow line is the bar: once the whole band clears it, agreed answers publish without a person.
+        </p>
+      </div>
+      {types.length ? (
+        <div className="flex flex-col gap-4">
+          <span className={`${LABEL} text-muted`}>BY DOCUMENT TYPE</span>
+          <div className="flex flex-wrap gap-x-10 gap-y-3.5 text-[15px] leading-[26px]">
+            {types.map(([t, s]) => (
+              <span key={t}>
+                <b className={`font-mono ${s.proven ? "text-accent" : s.accuracy !== null && s.accuracy < bar.bar ? "text-review-yellow" : ""}`}>{pct(s.accuracy)}</b>{" "}
+                {TYPE_PLURAL[t] ?? t} <span className="text-muted">({s.answers})</span>
+                {s.proven ? <span className="font-semibold text-review-mint"> · proven</span> : null}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      {bar.misses?.length ? (
+        <div className="flex flex-col gap-3">
+          <button type="button" onClick={() => setShowMisses((v) => !v)} aria-expanded={showMisses} className={`${CHIP} self-start`}>
+            {showMisses ? "Hide the misses" : `The ${bar.missCount} ${bar.missCount === 1 ? "miss" : "misses"}`}
+          </button>
+          {showMisses ? (
+            <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[length:var(--text-body-md)] leading-6 text-foreground-muted">
+              {bar.misses.map((m) => (
+                <li key={m.itemId}>
+                  <span className="font-mono font-semibold text-foreground">{m.billId || m.itemId.split(":")[0]}</span> · {m.question}: agreed {m.agreed}, reviewer {m.reviewer}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 function noteText(n: NightlyNote): string {
   const who = n.billId || n.title || "A document";
   switch (n.kind) {
@@ -407,6 +488,7 @@ export function Nightly() {
   const { waterOn, me } = useReviewSession();
   const [view, setView] = useState<NightlyView | null>(null);
   const [holding, setHolding] = useState<Holding | null>(null);
+  const [bar, setBar] = useState<Bar | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loadHolding = useCallback(async () => {
     setHolding(await reviewApi.holding().catch(() => ({ rows: [], total: 0, error: "Couldn’t load the holding list." })));
@@ -415,6 +497,10 @@ export function Nightly() {
     try {
       setView(await reviewApi.nightly());
       void loadHolding();
+      reviewApi
+        .bar()
+        .then(setBar)
+        .catch(() => undefined);
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t load last night’s run.");
@@ -452,7 +538,10 @@ export function Nightly() {
             <a href="#holding" className={`${CARD} !gap-3.5 text-foreground no-underline`}>
               <span className={`${LABEL} text-muted`}>WAITING TO PUBLISH ON THEIR OWN</span>
               <span className="font-mono text-[44px] font-bold leading-[52px] text-accent">{holding ? holding.total : view.agreedWaiting}</span>
-              <span className="text-[15px] leading-[26px] text-foreground-muted">Every version agreed. They publish on their own once agreed answers prove 95% right.</span>
+              <span className="text-[15px] leading-[26px] text-foreground-muted">
+                Every version agreed. They publish on their own once agreed answers prove 95% right
+                {bar?.overall.answers ? ` (${pct(bar.overall.accuracy)} so far)` : ""}.
+              </span>
             </a>
           </div>
         ) : null}
@@ -484,7 +573,7 @@ export function Nightly() {
             ))}
           </section>
         ) : null}
-        {holding ? <HoldingList holding={holding} onChanged={loadHolding} /> : null}
+        {holding ? <HoldingList holding={holding} bar={bar} onChanged={loadHolding} /> : null}
       </main>
     </WaterSection>
   );

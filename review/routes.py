@@ -515,6 +515,12 @@ def live_send_back_undo(live_id: str):
     return jsonify(published.undo_send_back(g.me, live_id))
 
 
+@bp.get("/nightly/bar")
+@signed_in()
+def nightly_bar():
+    return jsonify(nightly.bar(g.me))
+
+
 @bp.get("/nightly/holding")
 @signed_in()
 def nightly_holding():

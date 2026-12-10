@@ -306,6 +306,16 @@ export type PublishedItem = {
 export type PublishedView = { night: string; publishedAt: string | null; items: PublishedItem[]; error?: string };
 export type LiveHit = { liveId: string; billId: string; title: string; state: string; status: string };
 
+/** The 95% bar (G9): agreed answers vs reviewers' blind first answers (agreement_bar.progress). */
+export type BarSummary = { answers: number; correct: number; accuracy: number | null; low: number; high: number; proven: boolean };
+export type Bar = {
+  bar: number;
+  overall: BarSummary;
+  byType: Record<string, BarSummary>;
+  missCount: number;
+  misses?: { itemId: string; billId: string; question: string; docType: string; agreed: string; reviewer: string }[];
+};
+
 export type NightlyCheck = { problems: Record<string, string[]>; pass: boolean; savedPage?: boolean; approved?: boolean; removedSentences?: string[] };
 
 export type FlagReason = "notmmip" | "dup" | "notpolicy";
@@ -464,6 +474,7 @@ export const reviewApi = {
     call<NightlyCheck>(`/nightly/${enc(recordId)}/approve`, { method: "POST", body: { explanations } }),
   nightlyTryAgain: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/try-again`, { method: "POST" }),
   holding: () => call<Holding>("/nightly/holding"),
+  bar: () => call<Bar>("/nightly/bar"),
   published: () => call<PublishedView>("/published"),
   looksRight: (key: string, on: boolean) => call<{ lookedRight: string | null }>(`/published/${enc(key)}/looks-right`, { method: "POST", body: { on } }),
   searchLive: (q: string) => call<{ results: LiveHit[] }>(`/live/search?q=${enc(q)}`),

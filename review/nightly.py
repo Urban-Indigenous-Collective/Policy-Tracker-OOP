@@ -621,3 +621,31 @@ def review_now(me: Person, record_id: str) -> dict[str, Any]:
 
 def undo_review_now(me: Person, record_id: str) -> dict[str, Any]:
     return _undo(me, record_id, "review_now", "Tonight’s run already took it; it’s in the next wave.")
+
+
+# --- the 95% bar (G9) ----------------------------------------------------------------------
+
+
+def bar(me: Person) -> dict[str, Any]:
+    """How often answers every version agreed on are right, against reviewers' blind first
+    answers: the eval session's ``agreement_bar.progress`` over the job's answer log and this
+    portal's database, overall and by document type. Misses are listed for admins only."""
+    import agreement_bar
+
+    log = agreement_bar.load_items_log(_ns().items_log_path())
+    result = agreement_bar.progress(log, agreement_bar.first_answers(config.db_path()))
+    misses = result.get("misses") or []
+    out = {"bar": result["bar"], "overall": result["overall"], "byType": result["by_type"], "missCount": len(misses)}
+    if me.is_admin or me.is_rule_manager:
+        labels = {it["itemId"]: it["billId"] for it in waves.all_items(include_set_aside=True)}
+        out["misses"] = [
+            {"itemId": m["item_id"], "billId": labels.get(m["item_id"], ""), "question": _question_label(m["item_id"]),
+             "docType": m.get("doc_type") or "other", "agreed": m.get("agreed"), "reviewer": m.get("reviewer")}
+            for m in misses
+        ]
+    return out
+
+
+def _question_label(item_id: str) -> str:
+    field = item_id.split(":", 1)[1] if ":" in item_id else ""
+    return dict(QUESTIONS).get(field, field)

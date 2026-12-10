@@ -318,3 +318,43 @@ def test_a_review_now_document_whose_vote_failed_stays_on_the_list(client, live,
     (tmp_path / "nightly" / "nightly_vote_state.json").write_text(json.dumps({"agreed": [], "review_now": [HR]}))
     rows = client.get("/api/review/nightly/holding").get_json()["rows"]
     assert [r["recordId"] for r in rows] == [HR] and rows[0]["placed"] is True and rows[0]["asked"] is True
+
+
+# --- the 95% bar (G9) ---------------------------------------------------------------------
+
+
+def test_the_bar_compares_agreed_answers_with_blind_first_answers(client, review_env, tmp_path, monkeypatch):  # noqa: F811
+    from review.db import iso, transaction
+
+    monkeypatch.setenv("NIGHTLY_VOTE_DIR", str(tmp_path))
+    make_person("austin@example.com", name="Austin Serio", rule_manager=True)
+    _setup(client)
+    log = [
+        {"item_id": "recA:gender_inclusive", "doc_type": "bill", "proposed": "Yes", "unanimous": True},
+        {"item_id": "recB:gender_inclusive", "doc_type": "bill", "proposed": "Yes", "unanimous": True},
+        {"item_id": "recC:mechanisms", "doc_type": "resolution", "proposed": "No", "unanimous": True},
+        {"item_id": "recD:mechanisms", "doc_type": "resolution", "proposed": "No", "unanimous": False},  # not agreed: left out
+    ]
+    (tmp_path / "nightly_vote_items.jsonl").write_text("\n".join(json.dumps(x) for x in log))
+    with transaction() as conn:
+        pid = conn.execute("SELECT id FROM people WHERE email = 'maya@example.com'").fetchone()[0]
+        for item, first in (("recA:gender_inclusive", "Yes"), ("recB:gender_inclusive", "Yes"), ("recC:mechanisms", "Somewhat"), ("recD:mechanisms", "No")):
+            conn.execute(
+                "INSERT INTO answers(item_id, wave, record_id, person_id, first_answer, final_answer, status, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'recorded', ?, ?)",
+                (item, item.split(":")[1], item.split(":")[0], pid, first, first, iso(), iso()),
+            )
+    b = client.get("/api/review/nightly/bar").get_json()
+    assert b["bar"] == 0.95 and b["overall"]["answers"] == 3 and b["overall"]["correct"] == 2 and b["overall"]["proven"] is False
+    assert b["byType"]["bill"]["accuracy"] == 1.0 and b["byType"]["resolution"]["correct"] == 0
+    assert b["missCount"] == 1 and "misses" not in b  # reviewers see the count only
+    sign_in(client, "austin@example.com")
+    m = client.get("/api/review/nightly/bar").get_json()["misses"]
+    assert m == [{"itemId": "recC:mechanisms", "billId": "", "question": "Mechanisms", "docType": "resolution", "agreed": "No", "reviewer": "Somewhat"}]
+
+
+def test_the_bar_with_nothing_checked_yet(client, review_env, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("NIGHTLY_VOTE_DIR", str(tmp_path))
+    _setup(client)
+    b = client.get("/api/review/nightly/bar").get_json()
+    assert b["overall"]["answers"] == 0 and b["overall"]["accuracy"] is None and b["byType"] == {}
