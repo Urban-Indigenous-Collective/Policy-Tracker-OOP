@@ -151,7 +151,9 @@ def plan_wave(
             return date.fromisoformat(found).toordinal() >= cutoff
         except ValueError:
             return False
+    asked = [x for x in (state.get("review_now") or [])]  # a reviewer asked: review now
     live = [r for r in waiting if r["id"] not in parked]
+    live.sort(key=lambda r: (r["id"] not in asked,))  # requested first, then oldest first (stable)
     new = [r for r in live if is_new(r)]
     room = max(0, size - len(open_now) - len(new))
     skipped_reuse = set(state.get("reuse_skipped") or [])
@@ -175,6 +177,7 @@ def plan_wave(
         "fresh": fresh,
         "reuse": by_report,
         "parked": parked,
+        "full_review_ids": [r["id"] for r in live if r["id"] in asked and (is_new(r) or r["id"] in set(reuse) | set(fresh))],
         "vote": [_work_item(r) for r in new] + [_work_item(r) for r in live if r["id"] in set(fresh)],
     }
 
@@ -205,8 +208,11 @@ def cmd_prepare_wave(args) -> int:
     (rd / "snapshot.json").write_text(
         json.dumps({"taken_at": datetime.now(timezone.utc).isoformat(), "pending": pending, "live": live}, ensure_ascii=False, default=str)
     )
-    state_path = Path(os.getenv("NIGHTLY_VOTE_STATE", str(Path(args.out) / "state.json")))
-    state = _read_json(state_path) or {}
+    import nightly_state as ns
+
+    # Requests from the portal (review now / try again) count from tonight; the job's final
+    # step (scripts/nightly_wave_finish.py) records them in its saved state.
+    state, applied_requests = ns.apply_requests(ns.load_state(), ns.read_requests())
     reports = [p for p in os.getenv("NIGHTLY_VOTE_REUSE", "").split(",") if p.strip()]
     plan = plan_wave(
         pending,
@@ -221,6 +227,8 @@ def cmd_prepare_wave(args) -> int:
     for item in plan["vote"]:
         item["doc_type"] = family.get(item["record_id"]) or item["doc_type"]
     (rd / "items.json").write_text(json.dumps(plan.pop("vote"), ensure_ascii=False, default=str, indent=1))
+    plan["requests_applied"] = applied_requests
+    (rd / "full_review.ids").write_text("\n".join(plan["full_review_ids"]) + "\n")
     (rd / "wave_plan.json").write_text(json.dumps(plan, indent=1))
     logger.info(
         "prepare-wave: %d open, %d waiting; adding %d new, %d reused, %d to vote fresh; %d parked",

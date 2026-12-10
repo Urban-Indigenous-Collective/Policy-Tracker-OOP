@@ -1,0 +1,143 @@
+"""The nightly job's shared files for the review portal: state, requests, results, the 95% bar."""
+
+import json
+import sqlite3
+import sys
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import agreement_bar  # noqa: E402
+import nightly_state as ns  # noqa: E402
+import overnight_eval  # noqa: E402
+
+LINE_AGREE = "• Prevention Efforts? proposed Yes (draft Yes; per-question pass Yes; Gemma re-check Yes)"
+LINE_SPLIT = "• Mechanisms for Evaluation? proposed No (draft No; per-question pass Yes; Gemma re-check no answer)"
+
+
+def test_files_live_next_to_the_deferred_report(monkeypatch, tmp_path):
+    monkeypatch.delenv("NIGHTLY_VOTE_DIR", raising=False)
+    monkeypatch.setenv("DISCOVERY_DB_PATH", str(tmp_path / "discovery.db"))
+    assert ns.state_path() == tmp_path / "nightly_vote_state.json"
+    assert ns.requests_path().parent == ns.results_path().parent == ns.items_log_path().parent == tmp_path
+
+
+def test_state_round_trips_with_defaults(tmp_path):
+    p = tmp_path / "s.json"
+    assert ns.load_state(p)["agreed"] == [] and ns.load_state(p)["review_now"] == []
+    ns.save_state({"agreed": ["recA"], "failures": {"recB": 2}}, p)
+    s = ns.load_state(p)
+    assert s["agreed"] == ["recA"] and s["failures"] == {"recB": 2} and s["updated_at"]
+
+
+def test_requests_are_validated_appended_and_applied_once(tmp_path):
+    p = tmp_path / "r.jsonl"
+    try:
+        ns.append_request("delete", "recA", by="a@x", path=p)
+        raise AssertionError("unknown action accepted")
+    except ValueError:
+        pass
+    try:
+        ns.append_request("try_again", "../etc", by="a@x", path=p)
+        raise AssertionError("bad record id accepted")
+    except ValueError:
+        pass
+    ns.append_request("review_now", "recAgreed", by="a@x", path=p)
+    ns.append_request("try_again", "recParked", by="a@x", path=p)
+    reqs = ns.read_requests(p)
+    state = {"agreed": ["recAgreed", "recOther"], "failures": {"recParked": 3}, "reuse_skipped": [], "review_now": [], "requests_done": {}}
+    s1, applied = ns.apply_requests(state, reqs, today=date(2026, 12, 11))
+    assert len(applied) == 2
+    assert s1["agreed"] == ["recOther"] and s1["review_now"] == ["recAgreed"]
+    assert "recParked" not in s1["failures"] and "recParked" in s1["reuse_skipped"]
+    s2, again = ns.apply_requests(s1, reqs, today=date(2026, 12, 12))
+    assert again == [] and s2["review_now"] == ["recAgreed"]
+    s3, _ = ns.apply_requests(s2, [], today=date(2027, 3, 1))
+    assert s3["requests_done"] == {}  # pruned after 60 days
+
+
+def _row(rid, found="2026-08-01"):
+    return {"id": rid, "fields": {"Review Status": "Pending Review", "Discovered On": found, "Bill Overview (Link)": "https://x.gov/a", "Name": rid}}
+
+
+def test_review_now_goes_first_and_is_marked_for_a_full_review():
+    from datetime import datetime, timezone
+
+    rows = [_row("recOld1", "2026-08-01"), _row("recOld2", "2026-08-02"), _row("recAsked", "2026-08-30")]
+    plan = overnight_eval.plan_wave(rows, settled_items=set(), reusable={}, state={"review_now": ["recAsked"]},
+                                    now=datetime(2026, 12, 11, tzinfo=timezone.utc), size=2)
+    assert plan["fresh"] == ["recAsked", "recOld1"] and plan["full_review_ids"] == ["recAsked"]
+
+
+def test_item_log_records_each_answer_and_whether_versions_agreed():
+    lines = ns.item_log_lines({"record_id": "recA", "doc_type": "bill", "full_review": True,
+                               "needs_check_text": LINE_AGREE + '\n    draft: "a quote"\n' + LINE_SPLIT}, night="2026-12-11")
+    by = {l["field"]: l for l in lines}
+    assert by["prevention_efforts"]["unanimous"] and by["prevention_efforts"]["proposed"] == "Yes"
+    assert not by["mechanisms"]["unanimous"] and by["mechanisms"]["versions"]["Gemma re-check"] is None
+    assert by["mechanisms"]["item_id"] == "recA:mechanisms" and by["mechanisms"]["full_review"]
+
+
+def test_finish_night_updates_state_and_results():
+    plan = {"open_before": 4, "waiting": 30, "new": ["recN"], "fresh": ["recF"], "parked": ["recP"],
+            "requests_applied": [{"id": "1", "action": "review_now", "record_id": "recR"}]}
+    applied = [
+        {"record_id": "recN", "written": True, "full_review": False, "flags_open": 1, "needs_check_text": LINE_SPLIT, "doc_type": "bill", "_file": "applied-fresh.json"},
+        {"record_id": "recR", "written": True, "full_review": True, "flags_open": 6, "needs_check_text": LINE_AGREE, "doc_type": "press_release", "_file": "applied-reuse-0.json"},
+        {"record_id": "recU", "written": False, "skipped": "nothing flagged", "_file": "applied-reuse-0.json"},
+        {"record_id": "recE", "written": False, "skipped": "changed since the snapshot", "_file": "applied-reuse-0.json"},
+    ]
+    state = {"agreed": [], "failures": {"recN": 1}, "reuse_skipped": [], "review_now": ["recR"], "requests_done": {}}
+    closed = {"held": [{"record_id": "recH", "why": "explanations for mechanisms need a look", "kind": "explanation"}]}
+    new, results, log = ns.finish_night(plan=plan, applied=applied, reused_files={"applied-reuse-0.json"}, closed=closed,
+                                        snapshot_pending=[{"id": "recP", "fields": {"Name": "Parked", "State": "WI"}}], state=state, night="x")
+    assert new["failures"] == {"recF": 1}  # recN written; recF never reached the report
+    assert new["agreed"] == ["recU"] and new["reuse_skipped"] == ["recE"] and new["review_now"] == []
+    w = results["wave"]
+    assert w["added"] == 2 and w["full_review"] == 1 and w["held"][0]["kind"] == "explanation"
+    assert w["parked"][0]["title"] == "Parked" and w["requests_applied"][0]["record_id"] == "recR"
+    assert all("needs_check_text" not in r for r in results["records"])
+    assert {l["item_id"] for l in log} == {"recN:mechanisms", "recR:prevention_efforts"}
+
+
+def _db(tmp_path, rows):
+    db = tmp_path / "review.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE answers (id INTEGER, item_id TEXT, first_answer TEXT, status TEXT)")
+    c.executemany("INSERT INTO answers VALUES (?,?,?,?)", rows)
+    c.commit()
+    c.close()
+    return db
+
+
+def test_first_answers_are_the_blind_ones(tmp_path):
+    db = _db(tmp_path, [(1, "recA:m", "Yes", "recorded"), (2, "recA:m", "No", "recorded"), (3, "recB:m", "Yes", "undone"), (4, "recB:m", "No", "recorded"), (5, "recC:m", "Somewhat", "open")])
+    assert agreement_bar.first_answers(db) == {"recA:m": "Yes", "recC:m": "Somewhat"}
+
+
+def test_progress_counts_only_agreed_answers_and_needs_the_interval_above_the_bar():
+    log = [{"item_id": f"rec{i}:m", "doc_type": "bill", "unanimous": True, "proposed": "Yes"} for i in range(100)]
+    log += [{"item_id": "recS:m", "doc_type": "bill", "unanimous": False, "proposed": "No"}]
+    answers = {f"rec{i}:m": ("Yes" if i < 98 else "No") for i in range(100)} | {"recS:m": "Yes"}
+    r = agreement_bar.progress(log, answers)
+    o = r["overall"]
+    assert o["answers"] == 100 and o["correct"] == 98 and o["accuracy"] == 0.98
+    assert not o["proven"]  # 98/100: the interval still reaches below 95%
+    big = agreement_bar.progress(
+        [{"item_id": f"r{i}", "doc_type": "bill", "unanimous": True, "proposed": "Yes"} for i in range(600)],
+        {f"r{i}": ("Yes" if i < 594 else "No") for i in range(600)},
+    )
+    assert big["by_type"]["bill"]["proven"] and len(big["misses"]) == 6
+
+
+def test_held_explanations_carry_what_the_checks_found():
+    import close_review_loop
+
+    item = {"final": {q: "Yes" for q in overnight_eval.ep.EVAL_FIELDS}}
+    row = {"status": "needs_review", "flagged": ["mechanisms"],
+           "explanations": {"mechanisms": {"explanation": "Yes. ...", "supported": False, "problems": ["quote not found in the text: 'x'"]}}}
+    d = close_review_loop.explanation_details(item, row)
+    assert d["mechanisms"]["flagged"] and d["mechanisms"]["problems"] == ["quote not found in the text: 'x'"]
+    assert d["gender_inclusive"]["problems"] == [] and not d["gender_inclusive"]["flagged"]

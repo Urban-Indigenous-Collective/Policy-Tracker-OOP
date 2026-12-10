@@ -15,7 +15,9 @@ the new explanations, drop any summary sentence a source contradicts (the vote f
 UIC decided summary sentences don't need a person, 2026-12-09), set Flags open to 0 and
 Review Status to Approved. The approval sync then publishes it to the site. A row whose
 explanations failed their checks, or that changed since the snapshot, is held and named in
-the results for the morning Slack post.
+the results for the morning Slack post. A held row carries ``kind`` (explanation / changed /
+status); an explanation hold also carries each question's answer, explanation, and the
+problems the checks found, for the portal's "needs a person" view.
 """
 
 from __future__ import annotations
@@ -77,6 +79,23 @@ def closing_fields(item: dict, explanations: dict, current: dict) -> tuple[dict,
     return fields, {"removed_sentences": removed, "changed_answers": changed}
 
 
+def explanation_details(item: dict, row: dict) -> dict:
+    """Per question, for the portal's "needs a person" view: the locked answer, the explanation
+    the pass wrote, whether the text supports the answer, and what the checks found
+    (explanation_pass.check). Questions that passed have no problems listed."""
+    out = {}
+    for q in ep.EVAL_FIELDS:
+        e = (row.get("explanations") or {}).get(q) or {}
+        out[q] = {
+            "answer": ep.normalize_answer(item["final"].get(q)) or item["final"].get(q),
+            "explanation": e.get("explanation", ""),
+            "supported": e.get("supported", True),
+            "problems": list(e.get("problems") or []),
+            "flagged": q in (row.get("flagged") or []),
+        }
+    return out
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run-dir", required=True)
@@ -106,14 +125,14 @@ def main() -> int:
                 if e.get("status") == "needs_review"
                 else f"the explanation pass didn't finish ({e.get('error') or 'not run'})"
             )
-            held.append({**base, "why": why})
+            held.append({**base, "why": why, "kind": "explanation", "explanations": explanation_details(item, e)})
             continue
         current = client.pending_table.get(rid).get("fields") or {}
         if current.get("Review Status") != REVIEW_STATUS_PENDING:
-            held.append({**base, "why": f"Review Status is {current.get('Review Status')}"})
+            held.append({**base, "why": f"Review Status is {current.get('Review Status')}", "kind": "status"})
             continue
         if str(current.get("Needs check") or "") != str(snap.get(rid, {}).get("Needs check") or ""):
-            held.append({**base, "why": "its flags changed since tonight's snapshot"})
+            held.append({**base, "why": "its flags changed since tonight's snapshot", "kind": "changed"})
             continue
         fields, notes = closing_fields(item, e.get("explanations") or {}, current)
         fields.update({"Flags open": 0, "Review Status": REVIEW_STATUS_APPROVED})

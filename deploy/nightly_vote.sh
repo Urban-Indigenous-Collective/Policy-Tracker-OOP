@@ -38,6 +38,7 @@ VOLUME=policy-tracker_discovery_data
 VOLDIR="$(docker volume inspect -f '{{.Mountpoint}}' "$VOLUME")"
 MARKER="$VOLDIR/llm_maintenance.json"
 RESULTS="$VOLDIR/nightly_vote_results.json"
+# The job's memory, results and logs sit next to it (nightly_state.py); a dry run writes none of them.
 [ "${NIGHTLY_VOTE_DRY_RUN:-0}" = 1 ] && RESULTS="$BASE/nightly_vote/dry-run-results-$(date +%F-%H%M).json"
 PERQ_EXAMPLES="${PERQ_EXAMPLES:-$BASE/perq_examples_dev_v2.json}"
 QWEN_UNIT=qwen36-llama-server.service
@@ -54,7 +55,6 @@ APPLY=--apply; [ "$DRY" = 1 ] && APPLY=""
 # as the containers see them, comma-separated: /app/reuse/run-<run>/release-<run>.json ($BASE/data_eval).
 [ -f "$BASE/nightly_vote.conf" ] && . "$BASE/nightly_vote.conf"
 NIGHTLY_VOTE_REUSE="${NIGHTLY_VOTE_REUSE:-}"
-STATE="$OUT/state.json"
 
 mkdir -p "$OUT" "$BASE/logs"
 exec >>"$LOG" 2>&1
@@ -80,7 +80,7 @@ run() {  # run NAME CMD...: a throwaway container from the prod image (deployed 
     -e INDIGENOUS_ENRICHMENT_PATH=/app/registry/indigenous_ethnicity_enrichment.json \
     -e PERQ_EXAMPLES_PATH=/app/registry/perq_examples.json -e RELEASE_VOTERS=draft,perq,gemma \
     -e EVAL_HOST_OUT="$OUT" -e LLM_CACHE_DIR=/app/data/eval/llm_cache -e LLM_MAX_CONTEXT_TOKENS=131072 \
-    -e NIGHTLY_REVIEW_DB=/app/review_ro/review.db -e NIGHTLY_VOTE_STATE=/app/data/eval/state.json \
+    -e NIGHTLY_REVIEW_DB=/app/review_ro/review.db \
     -e NIGHTLY_VOTE_REUSE="$NIGHTLY_VOTE_REUSE" -e EXPLAIN_TEXT_RUNS="${EXPLAIN_TEXT_RUNS:-}" \
     -v "$VOLUME":/app/data -v "$OUT":/app/data/eval \
     -v policy-tracker_review_data:/app/review_ro:ro -v "$BASE/data_eval":/app/reuse \
@@ -186,7 +186,8 @@ if [ "$N" != 0 ]; then
   stage report --no-slack; log "report exit $?"
   K=$(python3 -c 'import sys; n=int(sys.argv[1]); print(max(1, round(n * 0.2)))' "$N")
   run apply python scripts/apply_release_batch.py --report "/app/data/eval/run-$RUN/release-$RUN.json" $APPLY --flags-only \
-    --sample-full-review "$K" --seed "$RUN" --results "/app/data/eval/run-$RUN/applied-fresh.json"
+    --sample-full-review "$K" --seed "$RUN" --full-review-ids "/app/data/eval/run-$RUN/full_review.ids" \
+    --results "/app/data/eval/run-$RUN/applied-fresh.json"
   log "apply (fresh votes) exit $?"
 fi
 
@@ -201,58 +202,14 @@ PY
 while read -r i report k; do
   [ -n "$i" ] || continue
   run apply python scripts/apply_release_batch.py --report "$report" $APPLY --flags-only --ids "/app/data/eval/run-$RUN/reuse-$i.ids" \
-    --sample-full-review "$k" --seed "$RUN" --results "/app/data/eval/run-$RUN/applied-reuse-$i.json"
+    --sample-full-review "$k" --seed "$RUN" --full-review-ids "/app/data/eval/run-$RUN/full_review.ids" \
+    --results "/app/data/eval/run-$RUN/applied-reuse-$i.json"
   log "apply (reused votes from $report) exit $?"
 done < "$RD/reuse_batches.txt"
 
-# 6. Remember failures and refused reuses; leave the results for the 7:30 digest.
-python3 - "$RD" "$STATE" "$RESULTS" "$OUT/run-$CRUN/closed.json" $APPLY <<'PY'
-import json, sys, pathlib, datetime as d
-rd, state_path, results_path = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3])
-closed_path = pathlib.Path(sys.argv[4])
-closed = json.loads(closed_path.read_text()) if closed_path.exists() else {}
-plan = json.loads((rd / "wave_plan.json").read_text())
-state = json.loads(state_path.read_text()) if state_path.exists() else {}
-fails, refused = state.setdefault("failures", {}), set(state.get("reuse_skipped") or [])
-agreed = set(state.get("agreed") or [])
-records = []
-for f in sorted(rd.glob("applied-*.json")):
-    reuse = f.name.startswith("applied-reuse")
-    for r in json.loads(f.read_text()).get("records") or []:
-        records.append(r)
-        if r.get("written"):
-            fails.pop(r["record_id"], None)
-        elif r.get("skipped") == "nothing flagged":
-            agreed.add(r["record_id"])  # waits for auto-release; takes no room in the wave
-            fails.pop(r["record_id"], None)
-        elif reuse and r.get("skipped"):
-            refused.add(r["record_id"])  # next night it gets a fresh vote instead
-        elif not reuse and r.get("skipped") not in ("", None, "nothing flagged"):
-            fails[r["record_id"]] = fails.get(r["record_id"], 0) + 1
-voted = {r["record_id"] for r in records}
-for rid in plan["new"] + plan["fresh"]:
-    if rid not in voted:  # never reached the report (the vote broke off)
-        fails[rid] = fails.get(rid, 0) + 1
-        records.append({"record_id": rid, "written": False, "skipped": "the vote didn't finish"})
-state["reuse_skipped"] = sorted(refused)
-state["agreed"] = sorted(agreed)
-if "--apply" in sys.argv[5:]:  # a dry run leaves the state alone
-    state_path.write_text(json.dumps(state, indent=1))
-snap = {r["id"]: r.get("fields") or {} for r in json.loads((rd / "snapshot.json").read_text())["pending"]}
-written = [r for r in records if r.get("written")]
-wave = {
-    "open_before": plan["open_before"],
-    "added": len(written),
-    "added_new": sum(1 for r in written if r["record_id"] in plan["new"]),
-    "full_review": sum(1 for r in written if r.get("full_review")),
-    "waiting_after": max(0, plan["waiting"] - len(written) - sum(1 for r in records if r.get("skipped") == "nothing flagged")),
-    "agreed_waiting": len(agreed),
-    "parked": [{"record_id": rid, "title": snap.get(rid, {}).get("Name", ""), "state": snap.get(rid, {}).get("State", "")} for rid in plan["parked"]],
-    "not_written": [{"record_id": r["record_id"], "title": snap.get(r["record_id"], {}).get("Name", ""), "why": r.get("skipped", "")} for r in records if not r.get("written") and r.get("skipped") != "nothing flagged"],
-}
-wave["approved"] = [{k: a.get(k) for k in ("record_id", "state", "title", "changed_answers", "removed_sentences")} for a in closed.get("approved") or []]
-wave["held"] = closed.get("held") or []
-results_path.write_text(json.dumps({"finished_at": d.datetime.now(d.timezone.utc).isoformat(), "records": records, "wave": wave}, indent=1))
-print("wave:", {k: (len(v) if isinstance(v, list) else v) for k, v in wave.items()})
-PY
+# 6. Update the job's memory, write the results for the 7:30 digest and the portal, log the
+#    answers put in front of reviewers (formats: nightly_state.py). A dry run changes none of it.
+run finish python scripts/nightly_wave_finish.py --run-dir "/app/data/eval/run-$RUN" \
+  --close-dir "/app/data/eval/run-$CRUN" $APPLY
+log "finish exit $?"
 log "=== nightly vote $RUN done ==="
