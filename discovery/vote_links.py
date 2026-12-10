@@ -19,9 +19,9 @@ logger = logging.getLogger(__name__)
 
 
 def vote_results_path() -> Path:
-    from discovery.slack_report import report_path
+    from nightly_state import results_path
 
-    return report_path().parent / "nightly_vote_results.json"
+    return results_path()
 
 
 def portal_base() -> str:

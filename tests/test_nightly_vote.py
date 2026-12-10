@@ -2,6 +2,7 @@
 
 import json
 import sys
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -298,3 +299,93 @@ def test_needs_check_and_flags_never_reach_the_live_table():
 
     assert "Needs check" not in approval_sync._LIVE_WRITABLE_FIELDS
     assert "Flags open" not in approval_sync._LIVE_WRITABLE_FIELDS
+
+
+def _flags_db(tmp_path, rows):
+    import sqlite3
+
+    db = tmp_path / "review.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE flags (id INTEGER PRIMARY KEY, record_id TEXT, status TEXT)")
+    c.executemany("INSERT INTO flags (record_id, status) VALUES (?, ?)", rows)
+    c.commit()
+    c.close()
+    return db
+
+
+def test_set_aside_rows_come_from_open_doesnt_belong_flags_only(tmp_path):
+    import sqlite3
+
+    import nightly_state as ns
+
+    db = _flags_db(tmp_path, [("recWait", "waiting"), ("recDeciding", "deciding"), ("recGone", "approved"),
+                              ("recBack", "declined"), ("recPulled", "withdrawn")])
+    assert ns.set_aside_records(str(db)) == {"recWait", "recDeciding", "recGone"}
+    old = tmp_path / "old.db"  # prod before G1 deploys: no flags table yet
+    sqlite3.connect(old).close()
+    assert ns.set_aside_records(str(old)) == set() and ns.set_aside_records("") == set()
+
+
+def test_a_set_aside_row_is_never_closed_or_counted_in_the_wave():
+    done = {"recDone:prevention_efforts": {"answer": "No", "draft": "Yes"}, "recDone:mechanisms": {"answer": "No", "draft": "No"}}
+    rows = [_flagged_row("recDone", _TWO)]
+    assert overnight_eval.settled_items(rows, done, {"recDone"}) == []
+    assert overnight_eval.open_in_portal(rows, set(), {"recDone"}) == []
+    waiting = [_row("recWaiting", found="2026-08-10")]
+    plan = _plan(waiting + rows, set_aside={"recDone", "recWaiting"})
+    assert plan["open_before"] == 0 and plan["waiting"] == 0 and plan["set_aside"] == ["recDone", "recWaiting"]
+
+
+def test_close_holds_a_row_set_aside_after_prepare_settled(tmp_path, monkeypatch):
+    db = _flags_db(tmp_path, [("recDone", "waiting")])
+    monkeypatch.setenv("NIGHTLY_REVIEW_DB", str(db))
+    client, out, _ = _close_run(tmp_path / "run_b", monkeypatch, "ok", _flagged_row("recDone", _TWO)["fields"])
+    client.pending_table.update.assert_not_called()
+    assert out["held"][0]["kind"] == "set_aside" and not out["approved"]
+
+
+def test_close_holds_a_row_whose_source_link_changed(tmp_path, monkeypatch):
+    import sqlite3
+
+    db = tmp_path / "review.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE detail_edits (id INTEGER PRIMARY KEY, record_id TEXT, before TEXT, after TEXT, created_at TEXT)")
+    c.execute("INSERT INTO detail_edits (record_id, before, after, created_at) VALUES ('recDone', '{}', ?, '2026-12-09')",
+              (json.dumps({"Bill Overview (Link)": "https://x.gov/b"}),))
+    c.execute("INSERT INTO detail_edits (record_id, before, after, created_at) VALUES ('recOther', '{}', ?, '2026-12-09')",
+              (json.dumps({"Name": "A better name"}),))
+    c.commit()
+    c.close()
+    import nightly_state as ns
+
+    assert ns.source_changed_records(str(db)) == {"recDone"}
+    monkeypatch.setenv("NIGHTLY_REVIEW_DB", str(db))
+    client, out, _ = _close_run(tmp_path / "run_a", monkeypatch, "ok", _flagged_row("recDone", _TWO)["fields"])
+    client.pending_table.update.assert_not_called()
+    assert out["held"][0]["kind"] == "source_changed"
+
+
+def test_close_holds_a_row_whose_link_changed_after_prepare_settled(tmp_path, monkeypatch):
+    monkeypatch.delenv("NIGHTLY_REVIEW_DB", raising=False)
+    moved = _flagged_row("recDone", _TWO, **{"Bill Overview (Link)": "https://x.gov/b"})["fields"]
+    client, out, _ = _close_run(tmp_path, monkeypatch, "ok", moved)
+    client.pending_table.update.assert_not_called()
+    assert out["held"][0]["kind"] == "source_changed"
+
+
+def test_texts_never_reuse_an_old_documents_text_after_a_link_fix(tmp_path, monkeypatch):
+    out = tmp_path / "eval"
+    old = out / "run-old"
+    (old / "texts").mkdir(parents=True)
+    (old / "items.json").write_text(json.dumps([{"record_id": "recA", "url": "https://x.gov/wrong"}]))
+    (old / "texts" / "recA.json").write_text(json.dumps({"primary": "OLD DOCUMENT"}))
+    new = out / "run-new"
+    new.mkdir()
+    (new / "items.json").write_text(json.dumps([{"record_id": "recA", "url": "https://x.gov/right"}]))
+    monkeypatch.setenv("EXPLAIN_TEXT_RUNS", "old")
+    monkeypatch.setattr("document_text_store.get_document_text_store", lambda: None)
+    overnight_eval.cmd_texts(SimpleNamespace(out=str(out), run_date="new"))
+    assert not (new / "texts" / "recA.json").exists()
+    (new / "items.json").write_text(json.dumps([{"record_id": "recA", "url": "https://x.gov/wrong"}]))
+    overnight_eval.cmd_texts(SimpleNamespace(out=str(out), run_date="new"))
+    assert "OLD DOCUMENT" in (new / "texts" / "recA.json").read_text()

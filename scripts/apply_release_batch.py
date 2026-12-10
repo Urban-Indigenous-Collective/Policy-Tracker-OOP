@@ -27,6 +27,7 @@ plus "Needs check" / "Flags open", so it shows up in the review portal's waves:
   --sample-full-review K    K records of the batch, picked at random (``--seed``), get all six
                             answers to check: an honest sample of the answers the versions agreed on
   --ids FILE / --limit N    only these records / the first N not yet flagged (backlog batches)
+  --full-review-ids FILE    these records get all six answers to check (a reviewer asked: "review now")
   --results PATH            what was written per record, for the Slack post (JSON)
 
 Holds the vote can't score (reanalysis failed) and rows a person edited are never written.
@@ -90,11 +91,12 @@ def main() -> int:
     parser.add_argument("--full-review-unflagged", action="store_true")
     parser.add_argument("--sample-full-review", type=int, default=0)
     parser.add_argument("--seed", default="")
+    parser.add_argument("--full-review-ids", default="", help="file of record ids a reviewer asked to see in full (review now)")
     parser.add_argument("--ids", default="", help="file with one record id per line")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--results", default="")
     args = parser.parse_args()
-    if (args.full_review_unflagged or args.sample_full_review or args.ids or args.limit) and not args.flags_only:
+    if (args.full_review_unflagged or args.sample_full_review or args.ids or args.limit or args.full_review_ids) and not args.flags_only:
         parser.error("--full-review-unflagged, --sample-full-review, --ids and --limit need --flags-only")
 
     from dotenv import load_dotenv
@@ -112,6 +114,8 @@ def main() -> int:
         ids = {x.strip() for x in Path(args.ids).read_text().split() if x.strip()} if args.ids else None
         batch = pick_batch(report["records"], ids, args.limit)
         sampled = full_review_ids(batch, args.sample_full_review, args.seed or report.get("run_date") or "")
+        if args.full_review_ids and Path(args.full_review_ids).exists():
+            sampled |= {x.strip() for x in Path(args.full_review_ids).read_text().split() if x.strip()}
     else:
         batch = [r for r in report["records"] if r["decision"] in ("release", "needs check")]
         sampled = set()
@@ -130,7 +134,7 @@ def main() -> int:
     applied = skipped = 0
     for rec in batch:
         rid = rec["record_id"]
-        result = {"record_id": rid, "state": rec.get("state", ""), "title": rec.get("title", ""), "decision": rec["decision"],
+        result = {"record_id": rid, "state": rec.get("state", ""), "title": rec.get("title", ""), "doc_type": rec.get("doc_type", ""), "decision": rec["decision"],
                   "hold_reasons": rec.get("hold_reasons", ""), "written": False, "full_review": False, "flags_open": 0, "waves": [], "skipped": ""}
         results.append(result)
         if args.flags_only and (why := _never_write(rec)):
@@ -177,7 +181,7 @@ def main() -> int:
             client.pending_table.update(rid, fields)
             with open(log_path, "a", encoding="utf-8") as handle:
                 handle.write(json.dumps({"record_id": rid, "decision": rec["decision"], "applied_at": datetime.now(timezone.utc).isoformat(), "sha": report.get("sha")}) + "\n")
-        result.update(written=bool(args.apply), full_review=bool(full), flags_open=n_flags, waves=flagged_fields(text))
+        result.update(written=bool(args.apply), full_review=bool(full), flags_open=n_flags, waves=flagged_fields(text), needs_check_text=text)
         verb = "release" if release else f"flag {n_flags} item(s){' (full review)' if full else ''} on"
         print(f"{'applied' if args.apply else 'would'} {verb} {rid} ({rec['state']} {rec['title'][:60]})")
         applied += 1

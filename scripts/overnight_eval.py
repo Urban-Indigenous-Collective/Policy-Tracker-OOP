@@ -94,14 +94,15 @@ def waiting_rows(pending: list[dict]) -> list[dict]:
     return out
 
 
-def open_in_portal(pending: list[dict], settled_items: set[str]) -> list[str]:
-    """Pending Review rows with flagged answers a reviewer hasn't settled in the portal yet."""
+def open_in_portal(pending: list[dict], settled_items: set[str], set_aside: set[str] = frozenset()) -> list[str]:
+    """Pending Review rows with flagged answers a reviewer hasn't settled in the portal yet.
+    Rows set aside for a rule manager take no room in the wave."""
     from needs_check import flagged_fields
 
     out = []
     for rec in pending:
         f = rec.get("fields") or {}
-        if f.get("Review Status") != "Pending Review" or not f.get("Flags open"):
+        if f.get("Review Status") != "Pending Review" or not f.get("Flags open") or rec["id"] in set_aside:
             continue
         fields = flagged_fields(str(f.get("Needs check") or ""))
         if any(f"{rec['id']}:{k}" not in settled_items for k in fields):
@@ -126,6 +127,7 @@ def plan_wave(
     pending: list[dict],
     *,
     settled_items: set[str],
+    set_aside: set[str] = frozenset(),
     reusable: dict[str, str],
     state: dict,
     now: datetime,
@@ -140,8 +142,8 @@ def plan_wave(
     model time), then ones that need a fresh vote. A document that failed ``MAX_FAILURES``
     nights is parked and named in the digest rather than retried forever."""
     agreed = set(state.get("agreed") or [])  # all versions agreed: waits for auto-release, takes no room
-    waiting = [r for r in waiting_rows(pending) if r["id"] not in agreed]
-    open_now = open_in_portal(pending, settled_items)
+    waiting = [r for r in waiting_rows(pending) if r["id"] not in agreed and r["id"] not in set_aside]
+    open_now = open_in_portal(pending, settled_items, set_aside)
     failures = state.get("failures") or {}
     parked = [r["id"] for r in waiting if failures.get(r["id"], 0) >= MAX_FAILURES]
     cutoff = (now.date()).toordinal() - new_days
@@ -151,7 +153,9 @@ def plan_wave(
             return date.fromisoformat(found).toordinal() >= cutoff
         except ValueError:
             return False
+    asked = [x for x in (state.get("review_now") or [])]  # a reviewer asked: review now
     live = [r for r in waiting if r["id"] not in parked]
+    live.sort(key=lambda r: (r["id"] not in asked,))  # requested first, then oldest first (stable)
     new = [r for r in live if is_new(r)]
     room = max(0, size - len(open_now) - len(new))
     skipped_reuse = set(state.get("reuse_skipped") or [])
@@ -171,10 +175,12 @@ def plan_wave(
         "open_before": len(open_now),
         "waiting": len(waiting),
         "agreed_waiting": len(agreed),
+        "set_aside": sorted(set_aside),
         "new": [r["id"] for r in new],
         "fresh": fresh,
         "reuse": by_report,
         "parked": parked,
+        "full_review_ids": [r["id"] for r in live if r["id"] in asked and (is_new(r) or r["id"] in set(reuse) | set(fresh))],
         "vote": [_work_item(r) for r in new] + [_work_item(r) for r in live if r["id"] in set(fresh)],
     }
 
@@ -205,12 +211,16 @@ def cmd_prepare_wave(args) -> int:
     (rd / "snapshot.json").write_text(
         json.dumps({"taken_at": datetime.now(timezone.utc).isoformat(), "pending": pending, "live": live}, ensure_ascii=False, default=str)
     )
-    state_path = Path(os.getenv("NIGHTLY_VOTE_STATE", str(Path(args.out) / "state.json")))
-    state = _read_json(state_path) or {}
+    import nightly_state as ns
+
+    # Requests from the portal (review now / try again) count from tonight; the job's final
+    # step (scripts/nightly_wave_finish.py) records them in its saved state.
+    state, applied_requests = ns.apply_requests(ns.load_state(), ns.read_requests())
     reports = [p for p in os.getenv("NIGHTLY_VOTE_REUSE", "").split(",") if p.strip()]
     plan = plan_wave(
         pending,
         settled_items=settled_portal_items(os.getenv("NIGHTLY_REVIEW_DB", "")),
+        set_aside=ns.set_aside_records(os.getenv("NIGHTLY_REVIEW_DB", "")),
         reusable=reusable_votes(reports),
         state=state,
         now=datetime.now(timezone.utc),
@@ -221,6 +231,8 @@ def cmd_prepare_wave(args) -> int:
     for item in plan["vote"]:
         item["doc_type"] = family.get(item["record_id"]) or item["doc_type"]
     (rd / "items.json").write_text(json.dumps(plan.pop("vote"), ensure_ascii=False, default=str, indent=1))
+    plan["requests_applied"] = applied_requests
+    (rd / "full_review.ids").write_text("\n".join(plan["full_review_ids"]) + "\n")
     (rd / "wave_plan.json").write_text(json.dumps(plan, indent=1))
     logger.info(
         "prepare-wave: %d open, %d waiting; adding %d new, %d reused, %d to vote fresh; %d parked",
@@ -676,16 +688,17 @@ def settled_portal_answers(db_path: str) -> dict[str, dict]:
     return out
 
 
-def settled_items(pending: list[dict], answers: dict[str, dict]) -> list[dict]:
+def settled_items(pending: list[dict], answers: dict[str, dict], set_aside: set[str] = frozenset()) -> list[dict]:
     """Pending rows whose every flagged answer has a recorded portal answer: ready to close.
     ``final`` holds the reviewer's answer where one was flagged and the row's answer
-    elsewhere, for the answer-locked explanation pass."""
+    elsewhere, for the answer-locked explanation pass. Rows a reviewer set aside as not
+    belonging wait for a rule manager and are never closed here."""
     from needs_check import flagged_fields
 
     out = []
     for rec in pending:
         f = rec.get("fields") or {}
-        if f.get("Review Status") != "Pending Review" or not f.get("Flags open"):
+        if f.get("Review Status") != "Pending Review" or not f.get("Flags open") or rec["id"] in set_aside:
             continue
         flagged = flagged_fields(str(f.get("Needs check") or ""))
         if not flagged or any(f"{rec['id']}:{q}" not in answers for q in flagged):
@@ -719,7 +732,10 @@ def cmd_prepare_settled(args) -> int:
     (rd / "snapshot.json").write_text(
         json.dumps({"taken_at": datetime.now(timezone.utc).isoformat(), "pending": pending, "live": []}, ensure_ascii=False, default=str)
     )
-    items = settled_items(pending, settled_portal_answers(os.getenv("NIGHTLY_REVIEW_DB", "")))
+    import nightly_state as ns
+
+    db = os.getenv("NIGHTLY_REVIEW_DB", "")
+    items = settled_items(pending, settled_portal_answers(db), ns.set_aside_records(db))
     (rd / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
     logger.info("prepare-settled: %d Pending rows finished in the portal", len(items))
     print(json.dumps({"settled": len(items)}))
@@ -728,21 +744,21 @@ def cmd_prepare_settled(args) -> int:
 
 def cmd_texts(args) -> int:
     """Fill texts/<record>.json without fetching anything: copy the text an earlier run saved
-    for the same record or URL (EXPLAIN_TEXT_RUNS, comma-separated run names), else use the
+    for the same URL (EXPLAIN_TEXT_RUNS, comma-separated run names), else use the
     document text cache with no related context. Records with neither are listed."""
     from document_text_store import get_document_text_store
 
     rd = run_dir(args)
     (rd / "texts").mkdir(exist_ok=True)
     items = json.loads((rd / "items.json").read_text())
-    by_id: dict[str, Path] = {}
+    by_id: dict[tuple[str, str], Path] = {}  # (record, link): a fixed source link never reuses the old text
     by_url: dict[str, Path] = {}
     for name in [n.strip() for n in os.getenv("EXPLAIN_TEXT_RUNS", "").split(",") if n.strip()]:
         src = Path(name) if name.startswith("/") else Path(args.out) / f"run-{name}"  # a run name, or a run directory
         for item in json.loads((src / "items.json").read_text()) if (src / "items.json").exists() else []:
             p = src / "texts" / f"{item['record_id']}.json"
             if p.exists():
-                by_id.setdefault(item["record_id"], p)
+                by_id.setdefault((item["record_id"], _norm_url(item.get("url") or "")), p)
                 by_url.setdefault(_norm_url(item.get("url") or ""), p)
     store = get_document_text_store()
     copied = cached = missing = 0
@@ -750,7 +766,8 @@ def cmd_texts(args) -> int:
         out = rd / "texts" / f"{item['record_id']}.json"
         if out.exists():
             continue
-        p = by_id.get(item["record_id"]) or by_url.get(_norm_url(item.get("url") or ""))
+        url = _norm_url(item.get("url") or "")
+        p = by_id.get((item["record_id"], url)) or by_url.get(url)
         if p:
             out.write_text(p.read_text())
             copied += 1
