@@ -1,0 +1,77 @@
+---
+description: Review panel water background — pinned to the window, behind dark cards, on by default
+globs: frontend/app/**/review/**,frontend/app/(review)/**,frontend/components/review/**
+alwaysApply: false
+---
+
+# Review panel water
+
+The signed-in review area (wave start, bill screens, wave complete, next wave, rulings queue,
+People) has an animated teal-to-blue water layer behind its content. It is ported from
+ShockTalk's provider sign-in liquid wave. The design reference is the "MMIP Tracker Review
+Panel" canvas, Finals page. The values below are also in code: `reviewWater` and
+`reviewWaterSurfaceY()` in `frontend/lib/design/tokens.ts`, and the `uic-review-water-*` classes
+in `frontend/lib/design/review.css` (tokens in `tokens.css`). Use those rather than retyping
+numbers. Element-by-element rules for the rest of the panel: `review-panel-design.mdc`.
+
+## Rules
+
+1. **Pinned to the window, not the page.** The layer sits at the top of the page's content
+   wrapper (`uic-review-water-wrap`, `overflow: clip`), with the content after it at
+   `position: relative; z-index: 1`. It stays on screen while the page scrolls and stops where
+   the content ends.
+   - **Height:** the large viewport plus `--size-review-water-overhang`
+     (`calc(100lvh + overhang)`, with a `100vh` fallback). When iOS Safari shrinks its bar, the
+     screen shows more than `lvh`.
+   - **Where scroll-driven animations exist** (`@supports (animation-timeline: scroll())`): the
+     layer is ordinary content, `position: absolute` at the top of the wrapper. The
+     `uic-review-water-follow` animation on `scroll(root)` slides it down by exactly the scroll
+     distance between `--uic-water-start` and `--uic-water-end`. `WaterSection` measures those
+     with a ResizeObserver.
+   - **Why:** iOS 26 Safari draws ordinary content behind its floating toolbar but clips fixed and
+     sticky elements at the layout viewport, about 100px above the screen's bottom. Safari 26.3+
+     runs scroll timelines off the main thread, in step with the scroll.
+   - **Elsewhere:** `position: sticky; top: 0` with a negative bottom margin of the same height.
+   - Don't make the layer `position: fixed` or sticky-only, and don't add JS scroll listeners to
+     move it (they lag the scroll on phones).
+   - Place the water line against the part of the layer that is actually visible:
+     `min(layer height − overhang, wrapper height)`. On a window taller than the page's content,
+     the layer is taller than its wrapper and gets clipped, so a level taken from the full layer
+     height puts the water out of sight.
+2. **Never behind the footer.** A 180px eased fade to black sits at the bottom of the content
+   wrapper, above the footer. The footer stays solid black.
+3. **Text never sits directly on the water.** Content goes on cards: `rgba(0,0,0,0.88)`
+   background, `1px solid rgba(255,255,255,0.14)` border, 24px radius. Section labels (the
+   grey 12px uppercase ones) go inside the card they label. The sticky answer panel and
+   overlays use `rgba(0,0,0,0.78)` with `backdrop-filter: blur(16px)`.
+4. **Wrappers use `overflow: clip`, never `overflow: hidden`.** `hidden` breaks
+   `position: sticky` (the water layer and the answer panel).
+5. **Two strengths.**
+   - Full, on the wave start, wave complete, next-wave and all-waves-done screens: amplitude
+     `min(0.07 × height, 60px)`, black overlay `rgba(0,0,0,0.24)` over the water.
+   - Calm, on work screens (bill screens, rulings queue, People): amplitude × 0.6, overlay
+     `rgba(0,0,0,0.42)`.
+6. **The level shows progress**, as a share of the window height, eased (about 2.5% of the gap
+   per frame):
+   - Wave start: 2/6. Rises toward 3/6 as bills in the wave are recorded; next wave: 3/6.
+   - Rulings queue: 0.26, plus 0.04 for each item decided on the page.
+   - People: 0.3.
+7. **Wave shape** (keep these so it matches the sign-in screen): sum of four sines over a
+   1500px reference width, fast cycle 5s, slow cycle 24s; a second, darker back wave
+   `rgba(11,47,87,0.4)`; a 2px crest line `rgba(200,255,244,0.35)`. Gradient stops
+   `#7bedd8` 0, `#3fbfa7` 0.22, `#1f7fae` 0.55, `#0b2f57` 1.
+8. **On by default.**
+   - `NEXT_PUBLIC_REVIEW_WATER` turns it off site-wide.
+   - `NEXT_PUBLIC_REVIEW_WATER_DURING_BILLS` turns it off on bill screens only.
+   - Both are read at build time, so a change needs a rebuild.
+   - Each reviewer also has a WATER switch in the nav, saved per reviewer, on unless they
+     turn it off. Check the saved value is a real boolean before using it; a missing value
+     means on.
+9. **Motion and cost.** `prefers-reduced-motion: reduce` shows still water at the same level.
+   Pause drawing while `document.hidden`. Cap the device pixel ratio at 2.
+10. **Mobile bill screen.** The water fills the bottom third of the phone screen, calm
+    strength. The scrolling bill text sits on a frosted layer (`rgba(0,0,0,0.3)` plus
+    `backdrop-filter: blur(14px)`) so the text never sits on bare water, and the answer
+    drawer and rule sheet use the same see-through dark panel over it.
+11. **Where it doesn't go.** Not on the public site (map, policy list, subscribe). Sign-in has
+    its own, full-screen version of the same wave.

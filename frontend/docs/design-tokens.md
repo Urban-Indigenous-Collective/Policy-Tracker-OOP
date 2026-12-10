@@ -68,8 +68,9 @@ Single source of truth for the reusable design system:
 ## Review panel (signed-in review area)
 
 Source: the "MMIP Tracker Review Panel" design canvas, Finals page. Handoff spec:
-`session_exports/2026-12-09/review-panel/SPEC.md` (local, git-ignored). Water rules:
-`.cursor/rules/review-water.mdc`. Use these tokens and classes; don't copy raw values out of the
+`session_exports/2026-12-09/review-panel/SPEC.md` (local, git-ignored). Element-by-element rules
+(sizes, states, desktop vs mobile, what the first build got wrong):
+`.cursor/rules/review-panel-design.mdc`. Water rules: `.cursor/rules/review-water.mdc`. Use these tokens and classes; don't copy raw values out of the
 mock files. The tokens live in `tokens.css`; the `uic-review-*` classes live in
 [`lib/design/review.css`](../lib/design/review.css), imported after Tailwind inside `@layer utilities` with
 `:where()` selectors. That beats preflight's margin/padding/border reset (which is what the earlier
@@ -117,3 +118,17 @@ the CSS pipeline keeps only the last of the pair.
 | `--color-review-cite-fill` | Rule line the model cited, opened on a bill (accent 16%, accent outline 4px out) |
 | `--color-review-ai-divider` | Line above "THE MODEL USED" in the model's message (accent 25%) |
 | `--color-review-info` / `-border` | About UIC's AI model: popover on desktop (320px, shadow 0 12px 32px black 60%), note under the step on phones (#0b0b0b, accent 60%) |
+| `--size-review-water-overhang` | How far the water layer runs past the large viewport (6rem). iOS Safari's shrunk bar shows more than `lvh`; the level ignores the overhang (`reviewWater.overhangPx`). |
+| `--color-review-signin-edge` | Sign-in screens: the body background while open, which iOS 26 Safari paints into the status-bar and home-indicator strips |
+| `--color-review-divider` | Hairlines between rows and under the mobile bill header (white 10%) |
+
+### Review panel: working rules
+
+- **New review UI:**
+  - Mock it as a `.dc.html` in the Finals style and render it with the real runtime (`dc-runtime.js` = `support.js`).
+  - Build only from these tokens and classes.
+  - Compare the build to the mock element by element (computed size, padding, border, colour, font, position), desktop 1512 wide and mobile 402 × 874.
+- **No new colours, radii, type sizes or spacing values** without adding a token here first. There's no red: errors and warnings use `--color-review-yellow`.
+- **Fields are 16px on touch screens** (`(pointer: coarse)`), or iOS Safari zooms the page on focus and keeps the zoom.
+- **Nothing that must reach the bottom of an iPhone screen may be `position: fixed` or sticky.** iOS 26 Safari clips those at the layout viewport. Use ordinary content: `min-h-lvh` for full-screen pages, or the water's scroll timeline for a layer pinned to the window.
+

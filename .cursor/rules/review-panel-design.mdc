@@ -1,0 +1,375 @@
+---
+description: Review panel design rules, element by element (signed-in /review area). Use for any new or changed review UI.
+globs: frontend/components/review/**,frontend/app/review/**
+alwaysApply: false
+---
+
+# Review panel: design rules, element by element
+
+Written from the element-by-element audit of the first build (2026-12-09). The audit rendered the
+Finals designs with their own runtime (`support.js` = the design type's `dc-runtime.js`, with the
+logo blob served beside it), dumped each element's computed size, padding, border, colour, font
+and position, and diffed them against the app, state by state: 19 desktop and 16 mobile states,
+plus People, sign-in, help and set-password.
+
+Sources of truth, in this order:
+
+1. The tokens in `frontend/lib/design/tokens.css` / `tokens.ts` and the `uic-review-*` classes in
+   `frontend/lib/design/review.css`. The table in `frontend/docs/design-tokens.md` → "Review panel"
+   says what each one is.
+2. The Finals designs (`FinalWaveFlow`, `FinalMobileBill`, `FinalPeople`, … `.dc.html`).
+3. This file.
+4. `.cursor/rules/review-water.mdc` for the water.
+
+## Rules for any new review element
+
+- **No new colours, radii, type sizes or spacing values.** Use a token or class below. If the
+  design needs a value that has no token, add the token first (`tokens.css` + `design-tokens.md`),
+  then use it.
+- **No raw hex or `rgb()` in components.** The older components still carry a few raw values
+  (listed under "Known raw values"); don't copy them, and replace them with tokens when you touch
+  those lines.
+- **Mock first.** Make a `.dc.html` mock in the Finals style and render it with the real runtime
+  (`dc-runtime.js` = `support.js`), never a stand-in. Capture desktop and mobile screenshots of
+  every element in every state (default, hover, focus, disabled, loading, empty, confirm, undo,
+  error) before building it.
+- **Prove it after.** Screenshot the build next to the mock at the same sizes: desktop 1512 wide,
+  mobile 402 × 874. Then compare computed styles element by element, as the audit did. List every
+  deviation with a reason; each one needs Austin's OK or a fix.
+- **Desktop vs mobile** is the `lg` breakpoint (1024px) for layout. The bill screen switches at
+  `(max-width: 767px)` (`WaveFlow` → `MobileBill`).
+- Every review screen sits under `uic-review-root` (normal line-height, accent links, pointer
+  cursor on buttons, 16px fields on touch screens).
+- Text never sits on bare water: it goes on a card, the glass panel or the frost layer.
+
+## Cascade (why classes behave as they do)
+
+- `review.css` is imported after Tailwind, inside `@layer utilities`, with `:where()` selectors.
+  - It beats preflight's margin, padding and border reset.
+  - It has zero specificity, so a Tailwind utility on the same element overrides it (`lg:pb-[52px]`,
+    `max-lg:text-…`).
+  - **First pass got this wrong:** the classes sat in `@layer components` in `tokens.css`. Preflight
+    zeroed card borders, button padding and the water layer's negative margin, and mobile size
+    utilities were silently ignored (titles stayed 36px on phones).
+- Write `-webkit-backdrop-filter` **before** `backdrop-filter`. The CSS pipeline keeps only the last
+  of the pair. **First pass:** it came after, so the answer panel, drawer, rule sheet and frost layer
+  had no blur at all.
+- Line-height: the design canvas uses the browser's `normal`; Tailwind sets 1.5. **First pass:**
+  labels and blocks sat a few pixels off. `uic-review-root` sets `normal` on every review screen.
+- Exception to zero specificity: `.uic-review-root :is(input, textarea, select)` at
+  `(pointer: coarse)` is `font-size: max(1rem, 16px) !important`, so iOS doesn't zoom on focus.
+  **First pass:** 15px fields made iOS zoom 1.07× and keep the zoom into `/review`.
+
+---
+
+## Page frame
+
+### Review root and page columns
+- Root class `uic-review-root` on the review layout and the sign-in frame.
+- Desktop content column: `max-w-[85rem]`, `px-10`, top `--spacing-review-page-top`, bottom
+  `--spacing-review-page-bottom` (room for the water), column gap `--spacing-review-columns`.
+- Mobile: side padding `--spacing-review-mobile-x`.
+
+### Header / nav (review layout)
+- Left: "MMIP POLICY TRACKER" and "REVIEW" (accent). 16px between them. Label type
+  (`text-label-xs`, bold, `tracking-label`).
+- Wave screens show the muted note "FRESH SET" where WAVES would be. All waves done shows
+  "FRESH SET · ALL N WAVES DONE".
+- RULE CHANGES: `uic-review-btn uic-review-btn-nav`.
+- WATER switch: `uic-review-switch` inside a button with `aria-checked`. Off track
+  `--color-review-switch-off`; on is accent.
+- Mobile: MENU opens a full-screen menu at 90% black.
+- States: the current page link is accent; hover `--color-review-link-hover`.
+
+### Footer
+- The public site's footer, unchanged, plus the REVIEW pill. On review pages the pill is
+  `uic-footer-nav-pill--current` (accent outline and text).
+- **Decided:** the designs' redrawn footer (pill size, logo size, text social links) is not
+  followed.
+
+### Water
+See `.cursor/rules/review-water.mdc`. Summary:
+- `WaterSection` wraps a screen: `uic-review-water-wrap` / `-layer` / `-fade` / `-content`.
+- Full strength on wave start, wave complete, next wave and all waves done. Calm on bill screens,
+  rulings and People.
+- **First pass:** the layer was clipped about 100px above the bottom of the screen on iOS 26.
+  Fixed with a scroll timeline (see the water rules).
+
+---
+
+## Shared building blocks
+
+### Card: `uic-review-card`
+- `--color-review-card` fill, 1px `--color-review-card-border`, `--radius-review-card`.
+- Padding `--spacing-review-card-pad` on desktop, `--spacing-review-card-pad-mobile` on phones,
+  except where a screen below says otherwise.
+- Section labels go inside the card they label.
+
+### Glass panel: `uic-review-glass`
+- `--color-review-glass` plus `--blur-review-glass`, 1px card border, `--radius-review-panel`.
+- Used by the sticky answer panel, the mobile drawer and the rule sheet. Flat, no gradient.
+
+### Frost layer: `uic-review-frost`
+- `--color-review-frost` plus `--blur-review-frost`: the mobile bill text layer over the water.
+
+### Labels: `uic-review-label`
+- `text-label-xs` (12px), bold, `tracking-label` (3px), caps, `text-muted`.
+- 11px on mobile: `--text-review-label-mobile`.
+- The mobile drawer and rule sheet use 10px labels at 2.5px tracking. That's a known raw value;
+  use the label token if a new one is needed.
+
+### Titles and text
+- Wave and page title `uic-review-title`: Roboto Mono bold, `--text-review-title` /
+  `--leading-review-title`, accent. On mobile `--text-review-title-mobile` /
+  `--leading-review-title-mobile`.
+- Question `uic-review-question`: `--text-review-question` / `--leading-review-question`,
+  semibold, white. On bill screens and mobile, `--text-review-question-sm`.
+- Intro `uic-review-intro`: `--text-review-intro` / `--leading-review-intro`, light.
+- Body: `--text-review-body` / `--leading-review-body`. Mobile body: `--text-review-field` with
+  26px leading.
+- Muted text: `text-foreground-muted` / `text-muted`.
+
+### Primary button: `uic-review-btn`
+- Accent pill; white 12px bold, 3px tracking, caps; padding `--spacing-review-btn-y` /
+  `--spacing-review-btn-x`; no border; normal line-height (47px tall).
+- **First pass:** it had a border and a 1.5 line-height, making it 52px.
+- **Disabled** (`:disabled` or `aria-disabled`): `--color-review-field` fill, muted text, default
+  cursor.
+- **Loading:** keep the label and set `aria-disabled`. Don't add spinners; the panel's loading state
+  is the checking fill (below).
+- Heights used by screens:
+  - page buttons on phones: 52px (`max-lg:!h-[52px] !py-0`)
+  - mobile drawer: 48px (`!h-12`)
+  - mobile proposal form: 46px
+  - desktop answer panel: `!px-11 !py-4`
+- Focus: the browser's focus ring. Don't remove it.
+
+### Outlined button: `uic-review-btn uic-review-btn-outline`
+- 1px `--color-review-outline`, transparent. Call sites take 1px off the padding so the height
+  matches the primary.
+- Sign-in hover: accent border and text.
+- Mobile wave complete: a 54px outlined button.
+
+### Chips: `uic-review-chip`
+- Outlined pill, 34px, 13px semibold, `--color-review-outline` border.
+- Variants:
+  - `uic-review-chip-accent`: citations, "The passage in the bill ↓", "Official page", row
+    actions; 36px on the desktop bill.
+  - `uic-review-chip-yellow`: "Propose a rule change", End access, Cancel invite; 40px
+    (`--height-review-chip`) where it's a row action.
+  - `uic-review-chip-sm`: Expand / Collapse, 32px, 12px.
+  - `uic-review-chip-xs`: the mobile drawer's citation buttons, 32px, 12px, 12px padding.
+- **First pass:** Expand was 34px / 13px; the mobile citation chips were too large; the mobile rule
+  chip stretched to match "The passage ↑" (fixed: it no longer does).
+
+### Answer choices: `uic-review-choice` + `uic-review-tier-yes|somewhat|no|new`
+- Outline in the tier colour until chosen (`aria-pressed="true"`), then filled with the tier's ink.
+- Desktop: `--height-review-choice` (48px), min width 8rem.
+- Mobile: 46px with 14px text in the drawer.
+- "Change to No" on mobile has no border.
+- Tier colours: `--color-review-tier-yes` (accent, white ink), `-somewhat` (yellow, black ink),
+  `-no` (white, black ink), new line `--color-review-mint`.
+- Disabled while checking. Keyboard: ← → move between choices, Enter records.
+
+### Tier pill: `uic-review-tier-pill` (+ tier class)
+- Filled label in a rule's lines, 13px semibold.
+- Rule sheet on mobile: padding 1px 14px, 12px text.
+- People: a lone role pill sits inline at 20px; stacked pills stay 28px.
+
+### Fields: `uic-review-field`
+- `--color-review-field`, full pill, `--height-review-field`, `--text-review-field` light, no
+  border, `--color-review-placeholder`.
+- Textarea: `--radius-review-bubble`, `resize: vertical`. The mobile proposal textarea is 90px with
+  radius 16 (`--radius-review-quote`).
+- Focus: the browser focus ring on review pages. On sign-in screens (`uic-review-signin`): a 1px
+  clear border that turns accent on focus, and 50% white placeholders.
+- **First pass:** fields had a border, and Tailwind made placeholders 50% white everywhere.
+- Touch screens: 16px (see Cascade).
+- Error: the message goes below the field in `text-review-yellow`, never a red colour (there is no
+  red token).
+
+### Chat bubbles
+- UIC's AI model: `uic-review-bubble-ai` (`--color-review-ai-fill`, `--color-review-ai-border`).
+- The reviewer: `uic-review-bubble-you`.
+- `--radius-review-bubble`. The line above "THE MODEL USED" is `--color-review-ai-divider`.
+- Each model message records which model wrote it (Claude or Qwen).
+
+### "Checking the rule" loader: `uic-review-fill`
+- Desktop: a 62px box, `--color-review-checking-fill`, with the accent-to-deep fill rising and a
+  wave crest sliding along its top.
+- Mobile: `uic-review-fill-flat`, 52px, radius 16, 10px label, no fill tint and no crest.
+- Reduced motion: still, at 60%.
+
+### Progress segments
+- A row of bars, one per bill: desktop 6px tall, radius 3, gap 6; mobile 4px.
+- Accent for done, mint for mine, white 25% otherwise. They update live (the wave refreshes every
+  15s while a bill is open).
+
+### About UIC's AI model
+- Desktop: a popover (`--color-review-info`, `--color-review-info-border`, 320px,
+  `--radius-review-quote`, shadow 0 12px 32px black 60%) under an ⓘ in step 02.
+- Phones: an in-flow note under step 02 with the same colours, not a popover.
+- The copy depends on `model.primary` (Claude first, or Qwen).
+
+---
+
+## Screens
+
+### Wave start (desktop)
+- Two cards, wrapping:
+  - the left `flex-[0_1_540px]`, bottom padding 52;
+  - the right (the rule) `flex-[1_1_560px]`, `lg:!px-[52px]`.
+- Left card contents:
+  - "NEXT UP · N FLAGGED BILLS" label (accent count), and "WAVE N OF M";
+  - title (`uic-review-title`) and question (`uic-review-question`);
+  - "HOW THIS WAVE WORKS": a numbered list 01–03 (mono accent numbers, `--text-review-body`);
+  - START WITH BILL 1 (`uic-review-btn`).
+- Right card: THE RULE, with tier pills and lines in a grid (130px label column on desktop, 92px on
+  the bill's rule box).
+- Next wave (variant "next") is the same layout with different copy.
+
+### Wave start (mobile)
+- Card padding 32 24 36 (left) and 28 24 32 (rule).
+- 11px labels, 28/36 title, 18/30 question.
+- "WAVE 3 OF 6" on its own line.
+- Phone copy: "Answer from the focus quotes. Scroll the bill when you need more."
+- Rule pills 2px 18px. The button is full width, 52px.
+
+### Bill screen (desktop)
+- **Band** (`BillBand`): wave N of M, the title, the question at `--text-review-question-sm`, BILL n
+  OF m, the segments, "n done · m to go", and the status ("Not answered yet", "… is working on this
+  bill").
+- **Left card** (`flex-[1_1_480px]`, padding 44 44 48, gap 56):
+  - the place line: Roboto 14px semibold, 0.1em, muted;
+  - the bill number: `uic-bill-number uic-review-bill-number`, 55px on a 64px line;
+  - the title: `--text-review-intro`, medium, max 440px;
+  - the rule box (`--radius-review-panel`, card border, padding 28 32) with Expand / Collapse;
+  - "Propose a rule change" (yellow chip, 40px);
+  - focus quotes: `uic-review-quote` with `uic-review-quote-mark` on the quoted words. The active
+    quote gets a 1px accent outline and `--color-review-focus-fill`.
+- **Sticky answer panel:** `uic-review-glass`, `sticky bottom-6`, padding 22, radius
+  `--radius-review-panel`. It holds YOUR ANSWER, the choices and the keys hint ("Enter", "← →").
+- **Document pane** (right):
+  - all-caps or "·" heading lines: `uic-review-doc-head` (Roboto 13px semibold, 0.05em, muted,
+    centered; 11px on mobile);
+  - the title: `uic-review-doc-title` (17px semibold white; 16px on mobile);
+  - "Relative to… / A bill for an act…" and "Resolved,": italic (`uic-review-doc-subtitle`);
+  - the body: `--text-review-doc` / `--leading-review-doc`.
+- **Citations:**
+  - Citing the rule outlines the passage and shows "↑ Back to quotes".
+  - The cited rule line uses `--color-review-cite-fill`, with an accent outline 4px out.
+  - "The passage in the bill ↓" and "Official page" are 36px accent chips.
+- **After recording:** the draft shows. If it agrees, the answer is recorded and the panel shows the
+  done text (22/34 semibold) with NEXT BILL / FINISH WAVE and UNDO (outlined, `!px-8 !py-[15px]`).
+  If it disagrees, the checking loader runs, then the model's pushback (AI bubble), one reply
+  (field plus send button at `--height-review-field`), then only "Keep Yes" or "Change to No".
+- **States:**
+  - **loading:** an empty `main`, `aria-busy`;
+  - **error:** the message in `text-review-yellow`;
+  - **offline:** "Record X for now" saves the answer as pushback pending. When the overnight check
+    holds the model, the copy says "It's busy with the overnight answer check…" (`offlinePlanned`).
+- **"This bill builds on an existing law" box:** fixture data only.
+
+### Bill screen (mobile)
+- Full screen (`fixed inset-0`, `bg-background`), with only the bill scrolling.
+- Top: the 3px accent bar, then a header on the background colour with a bottom border in
+  `--color-review-divider`. It holds:
+  - the rule chip (32px, 11px bold, 2px tracking);
+  - the bill id (mono, 22px, 0.2em);
+  - the place line using the state code ("CA · 2019");
+  - the n / m count and 4px segments.
+- Bill text on `uic-review-frost`, `--text-review-field` with 26px leading.
+- Quote cards: radius `--radius-review-bubble`; the active one is outlined.
+- **Answer drawer:** `uic-review-glass uic-review-drawer`, with the spring from
+  `--ease-review-drawer-open|close` and `--duration-review-drawer-open|close`.
+  - Peek `--size-review-drawer-peek`; it runs `--size-review-drawer-overshoot` past the bottom edge.
+  - A 40 × 4 grab handle. Drag or tap.
+  - No transition under reduced motion.
+- Drawer contents: 46px / 14px choice buttons (2 columns), a 44px reply field, 48px buttons, and
+  "Keep / Change" in a 2fr / 1fr grid.
+- **Rule sheet:** a bottom sheet with the same glass. Pills 1px 14px / 12px; a highlight box only on
+  the cited line.
+- **Propose form:**
+  - one divider, not two;
+  - 2.5px tracking;
+  - 36px line chips and a "New line" option;
+  - the 90px textarea;
+  - the 12px "Sent with it" line;
+  - 46px buttons.
+
+### Locked bill
+- Keeps the bill's band (wave, progress) with the status "Jordan T. is working on this bill".
+- One card (max 640px, bottom padding 52):
+  - the initials ring (36px, 1.5px mint border);
+  - the mint label;
+  - place, bill number, title;
+  - "Skip to bill N" (`uic-review-btn`).
+- Skipped bills come back once they're free.
+
+### Wave complete (desktop)
+- Title row: the label, then a 44/50 mono accent title. Tallies in a mono row: agreed accent, changed
+  mint, kept white, pending yellow.
+- Table in a `uic-review-card`:
+  - columns 160 / 120 / 1fr / 110 / 110 / 110 / 220;
+  - header row in 11px labels with a `--color-review-divider` rule;
+  - rows 18px tall in padding;
+  - the HOW pill coloured by how it settled;
+  - the BY column, with "You" for the reviewer.
+- Buttons: NEXT WAVE, REVIEW THIS WAVE AGAIN, DONE.
+
+### Wave complete (mobile)
+- Summary card padding 36 28 40, with the tallies in a 3-column grid.
+- Bill cards padding 32 28 36 (26 24 28 in the list). Titles at 85% white, clamped to 3 lines.
+  FINAL in bold.
+- The 54px outlined button.
+
+### All waves done (`CaughtUp`)
+- Card padding 56 56 60.
+- The rule-changes count shows for rule managers.
+
+### Rule changes (`RuleChanges`)
+- The queue shows:
+  - the line with its new wording (`--color-review-new-wording-fill`);
+  - the reason and where it came from;
+  - a warning box (`--color-review-warning-border`) when an earlier approved change touched the
+    same line or came from the same bill;
+  - the recorded answers it could change.
+- Actions: Approve, edit and approve, Reject with an optional note, Undo.
+- The Decided table lists past changes.
+
+### People (`People`)
+- Rows vertically centered; row actions 40px; "End access" and "Cancel invite" in yellow.
+- Rule manager chip 12px.
+- Owner badge; the owner's "Always" muted.
+- The invite form card has bottom padding 52, Email plus Name fields (the Name field is the one
+  addition to the design), and the role.
+- Search field weight 400.
+- `whitespace-nowrap` on row buttons.
+- Tier text explains the four tiers: reviewer, admin, rule manager, owner admin.
+
+### Sign-in screens (`SignInFrame`: sign in, help, set password, expired)
+- Full-screen water (`variant="signIn"`) on `--color-review-sky`, plus `uic-review-signin-sky` and
+  a 24% black veil. The body background is `--color-review-signin-edge` while open.
+- Page height: `min-h-lvh`. Content `min-h-dvh` with safe-area padding.
+- `viewport-fit=cover` comes from the `(auth)` layout.
+- The swipe blocker stops one-finger drags only while the content fits, so pinches still work.
+- Card:
+  - `uic-review-logo-crop` (88 × 109);
+  - "Urban Indigenous Collective" and the label line;
+  - SIGN IN WITH GOOGLE: a 54px outlined pill, kept on one line;
+  - OR, then the email fields with the sign-in field style;
+  - SIGN IN, then "Forgot password?" at 13px;
+  - "Access is by invitation."
+- Phones: "← BACK TO THE MAP" alone on the left; card padding 32 24 28.
+- Links: mint, white on hover. Outlined buttons turn accent on hover.
+
+---
+
+## Known raw values (older code; don't copy, tokenize when touched)
+
+- Row dividers `rgb(255 255 255 / 0.06)`, the mobile divider `0.08` / `0.12`, and the grab handle
+  `0.35`. Use `--color-review-divider` or add a token.
+- `text-[44px]` (wave complete title), `text-[22px]` (mobile bill id, done text),
+  `text-[17px]`, `text-[10px]` labels. Add type tokens before reusing any of them.
+- Card paddings written as arbitrary px on screens (`lg:!pb-[52px]`, `!px-[52px]`, `pb-[360px]`).
+  Reusing the same numbers for the same element type is fine; new values need a token.
