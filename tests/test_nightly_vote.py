@@ -282,6 +282,7 @@ def test_close_approves_a_finished_row_and_backs_it_up(tmp_path, monkeypatch):
     assert fields["Prevention Efforts?"] == "No"
     assert (rd / "backups" / "Pending_recDone.json").exists()
     assert out["approved"][0]["record_id"] == "recDone" and not out["held"]
+    assert out["approved"][0]["url"] == "https://x.gov/a" and "bill" in out["approved"][0]
 
 
 def test_close_holds_rows_whose_explanations_failed_or_that_changed(tmp_path, monkeypatch):

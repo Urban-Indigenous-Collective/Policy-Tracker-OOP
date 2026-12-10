@@ -284,7 +284,7 @@ def finish_night(
         "agreed_waiting": len(state["agreed"]),
         "parked": [{"record_id": rid, "title": title(rid), "state": snap.get(rid, {}).get("State", ""), "failures": fails.get(rid, 0)} for rid in plan.get("parked") or []],
         "not_written": [{"record_id": r["record_id"], "title": title(r["record_id"]), "why": r.get("skipped", "")} for r in records if not r.get("written") and r.get("skipped") != "nothing flagged"],
-        "approved": [{k: a.get(k) for k in ("record_id", "state", "title", "changed_answers", "removed_sentences")} for a in closed.get("approved") or []],
+        "approved": [{k: a.get(k) for k in ("record_id", "state", "title", "url", "bill", "changed_answers", "removed_sentences")} for a in closed.get("approved") or []],
         "held": closed.get("held") or [],
         "requests_applied": plan.get("requests_applied") or [],
     }
