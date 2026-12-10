@@ -395,7 +395,7 @@ def item_detail(me: Person, item_id: str) -> dict[str, Any]:
         "docMeta": it.get("docMeta") or "",
         "quotes": [{k: q.get(k) for k in ("pre", "mark", "post", "found")} for q in it["quotes"]],
         "blocks": waves.doc_blocks(it.get("text") or "", it["quotes"], sweeps=lines["lines"]),
-        "sweep": {"words": lines["words"], "lines": [{k: x[k] for k in ("n", "pre", "mark", "post")} for x in lines["lines"]], "total": lines["total"]},
+        "sweep": {"words": lines["words"], "lines": [{k: x[k] for k in ("n", "pre", "mark", "post", "tag")} for x in lines["lines"]], "total": lines["total"]},
         "hasText": bool(it.get("text")),
         "related": it.get("related"),
         "rule": rule,

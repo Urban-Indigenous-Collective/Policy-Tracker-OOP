@@ -28,7 +28,12 @@ export function LinesThatMatter({ sweep, active, onPick, compact = false }: { sw
           }}
           className={`flex flex-col gap-2.5 text-foreground no-underline ${compact ? "-mx-4 rounded-[18px] px-4 py-3.5" : "-mx-[18px] rounded-2xl px-[18px] py-4"} ${active === l.n ? "bg-[rgb(63_191_167/0.1)]" : ""}`}
         >
-          <span className={`font-light ${compact ? "text-[15px] leading-[26px]" : "text-base leading-7"}`}>
+          {l.tag ? (
+            <span className="self-start rounded-full border border-review-yellow px-2.5 py-px text-label-xs font-semibold text-review-yellow">
+              {l.tag === "recital" ? "Recital (WHEREAS)" : "Deleted by this bill"}
+            </span>
+          ) : null}
+          <span className={`font-light ${compact ? "text-[15px] leading-[26px]" : "text-base leading-7"} ${l.tag === "deleted" ? "text-muted line-through decoration-1" : ""}`}>
             “{l.pre}
             <span className="rounded-[2px] bg-[rgb(63_191_167/0.35)] px-0.5">{l.mark}</span>
             {l.post}”

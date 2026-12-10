@@ -42,7 +42,8 @@ export type Quote = { pre: string; mark: string; post: string; found?: boolean }
 export type DocBlock = { text: string; quote?: number; markStart?: number; markEnd?: number; sweeps?: { n: number; start: number; end: number }[] };
 
 /** Lines that may matter (G6): other sentences with the wave's keywords. */
-export type Sweep = { words: string[]; lines: { n: number; pre: string; mark: string; post: string }[]; total: number };
+/** tag: "recital" (a WHEREAS clause) or "deleted" (inside amendment markup, not in force). */
+export type Sweep = { words: string[]; lines: { n: number; pre: string; mark: string; post: string; tag: "" | "recital" | "deleted" }[]; total: number };
 
 export type ExchangeMessage = {
   who: "you" | "model";
