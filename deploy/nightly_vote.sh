@@ -156,7 +156,7 @@ if [ "$NS" != 0 ]; then
 fi
 
 # 4. Plan tonight's additions to the wave, then run the Qwen voters on the ones needing a fresh vote.
-stage prepare-wave; rc=$?; log "prepare-wave exit $rc"
+stage prepare-wave ${APPLY:+--mark-started}; rc=$?; log "prepare-wave exit $rc"
 [ $rc = 0 ] || { write_skip "couldn't read Pending"; exit 0; }
 RD="$OUT/run-$RUN"
 N=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$RD/items.json" 2>/dev/null || echo 0)

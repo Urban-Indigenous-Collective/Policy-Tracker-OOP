@@ -184,3 +184,25 @@ def test_append_request_writes_cancels_and_read_keeps_them(tmp_path):
             raise AssertionError("accepted")
         except ValueError:
             pass
+
+
+def test_a_request_read_by_a_running_night_cant_be_taken_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("NIGHTLY_VOTE_DIR", str(tmp_path))
+    assert not ns.request_taken("r1")
+    ns.mark_started("2026-12-10", ["r1"])
+    assert ns.request_taken("r1") and not ns.request_taken("r2")
+    ns.save_state({"requests_done": {"r2": "2026-12-10"}})
+    assert ns.request_taken("r2")
+
+
+def test_held_rows_keep_the_text_their_explanations_were_checked_against(tmp_path, monkeypatch):
+    monkeypatch.setenv("NIGHTLY_VOTE_DIR", str(tmp_path / "vol"))
+    close = tmp_path / "close"
+    (close / "texts").mkdir(parents=True)
+    (close / "texts" / "recA.json").write_text(json.dumps({"primary": "The bill text.", "related": "The program page."}))
+    (close / "texts" / "recB.json").write_text(json.dumps({"primary": "Other."}))
+    ns.save_held_texts(close, ["recA"])
+    assert ns.held_source_text("recA") == "The bill text.\nThe program page."
+    assert ns.held_source_text("recB") is None and ns.held_source_text("../etc") is None
+    ns.save_held_texts(close, ["recB"])  # next night: recA isn't held any more
+    assert ns.held_source_text("recA") is None and ns.held_source_text("recB") == "Other.\n"

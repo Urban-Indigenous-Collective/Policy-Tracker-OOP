@@ -234,6 +234,8 @@ def cmd_prepare_wave(args) -> int:
     plan["requests_applied"] = applied_requests
     (rd / "full_review.ids").write_text("\n".join(plan["full_review_ids"]) + "\n")
     (rd / "wave_plan.json").write_text(json.dumps(plan, indent=1))
+    if getattr(args, "mark_started", False):
+        ns.mark_started(rd.name.removeprefix("run-"), [r["id"] for r in applied_requests])
     logger.info(
         "prepare-wave: %d open, %d waiting; adding %d new, %d reused, %d to vote fresh; %d parked",
         plan["open_before"], plan["waiting"], len(plan["new"]), sum(len(v) for v in plan["reuse"].values()), len(plan["fresh"]), len(plan["parked"]),
@@ -948,6 +950,7 @@ def main() -> int:
     parser.add_argument("--model-name", default=os.getenv("LLM_MODEL", ""))
     parser.add_argument("--primary-limit", type=int, default=400_000)
     parser.add_argument("--no-slack", action="store_true")
+    parser.add_argument("--mark-started", action="store_true", help="prepare-wave: record which portal requests tonight read (real runs only)")
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
