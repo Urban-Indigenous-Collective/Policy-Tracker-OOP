@@ -224,13 +224,14 @@ def validate(body: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def _write_backup(record: dict[str, Any]) -> None:
+def _write_backup(record: dict[str, Any]) -> str:
     d = config.db_path().parent / "backups" / "review_details"
     d.mkdir(parents=True, exist_ok=True)
     path = d / f"{utc_now().strftime('%Y%m%d-%H%M%S-%f')}-{record.get('id', 'record')}.json"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False, default=str, indent=1))
+    return path.name
 
 
 def save(me: Person, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -244,6 +245,7 @@ def save(me: Person, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
         held = lock_state(it["itemId"], me)["lockedBy"]
         if held:
             raise ReviewError("locked", f"{held['name']} has this document open.", 409)
+    backup = ""
     if _fixture():
         current = _fixture_fields(record_id)
         changes = validate(body, current)
@@ -262,7 +264,7 @@ def save(me: Person, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
         changes = validate(body, current)
         if changes:
             try:
-                _write_backup(record)
+                backup = _write_backup(record)
                 client = _client()
                 client.update_record(client.pending_table, record_id, changes)
             except Exception as exc:  # noqa: BLE001
@@ -278,7 +280,7 @@ def save(me: Person, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
             label = (items[0]["billId"] if items else "") or str(current.get("Bill Number") or "")
             audit.log("details_edited", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
                       bill=label, title=str(current.get("Name") or ""), why="Changed: " + ", ".join(sorted(changes)),
-                      before=before, after=changes, conn=conn)
+                      before=before, after=changes, backup=backup, conn=conn)
         waves.clear_cache()  # the title and state on the bill screen come from the wave cache
     merged = {**current, **changes}
     out = _view(record_id, merged)

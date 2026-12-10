@@ -226,10 +226,16 @@ CREATE TABLE IF NOT EXISTS audit_log (
     why TEXT NOT NULL DEFAULT '',
     before TEXT NOT NULL DEFAULT '',
     after TEXT NOT NULL DEFAULT '',
+    ref TEXT NOT NULL DEFAULT '',
+    night TEXT NOT NULL DEFAULT '',
+    backup TEXT NOT NULL DEFAULT '',
+    local INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     airtable_status TEXT NOT NULL DEFAULT 'waiting',
     airtable_record_id TEXT,
-    airtable_error TEXT
+    airtable_error TEXT,
+    airtable_attempts INTEGER NOT NULL DEFAULT 0,
+    airtable_next_try TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_status ON audit_log(airtable_status, id);
 """
@@ -266,6 +272,19 @@ def _connect(path: Path) -> sqlite3.Connection:
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """Columns added after a database was first created."""
+    # Outbox retries (G7, review/outbox.py) on answers and the audit trail's newer columns.
+    ans_cols = {r[1] for r in conn.execute("PRAGMA table_info(answers)")}
+    if "airtable_attempts" not in ans_cols:
+        conn.execute("ALTER TABLE answers ADD COLUMN airtable_attempts INTEGER NOT NULL DEFAULT 0")
+    if "airtable_next_try" not in ans_cols:
+        conn.execute("ALTER TABLE answers ADD COLUMN airtable_next_try TEXT")
+    audit_cols = {r[1] for r in conn.execute("PRAGMA table_info(audit_log)")}
+    for col, ddl in (
+        ("ref", "TEXT NOT NULL DEFAULT ''"), ("night", "TEXT NOT NULL DEFAULT ''"), ("backup", "TEXT NOT NULL DEFAULT ''"),
+        ("local", "INTEGER NOT NULL DEFAULT 0"), ("airtable_attempts", "INTEGER NOT NULL DEFAULT 0"), ("airtable_next_try", "TEXT"),
+    ):
+        if audit_cols and col not in audit_cols:
+            conn.execute(f"ALTER TABLE audit_log ADD COLUMN {col} {ddl}")
     cols = {r[1] for r in conn.execute("PRAGMA table_info(people)")}
     if "is_owner" not in cols:
         conn.execute("ALTER TABLE people ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 0")

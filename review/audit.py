@@ -3,9 +3,10 @@ detail edits (G2), explanation approvals and requests to the nightly job (G3, G4
 (G5). Answers themselves go to "Review Answers" (``airtable_answers``); actions go to "Review
 Actions" (``REVIEW_AIRTABLE_ACTIONS_TABLE``), one row per action.
 
-The local ``audit_log`` table is the outbox: every action is written there in the same request
-that does it, and rows wait until Airtable accepts them, so an outage or a missing table loses
-nothing. Off unless ``REVIEW_AIRTABLE_ANSWERS=on`` (one switch for both tables).
+The local ``audit_log`` table is the outbox: every action is written there in the request that
+does it (detail edits and nightly actions in the action's own transaction; flag events right
+after theirs), and rows wait until Airtable accepts them, so an outage or a missing table loses
+nothing (review/outbox.py retries, with backoff). Off unless ``REVIEW_AIRTABLE_ANSWERS=on`` (one switch for both tables).
 ``scripts/create_review_answers_table.py`` creates both tables.
 """
 
@@ -50,6 +51,9 @@ COLUMNS: list[tuple[str, dict[str, Any]]] = [
     ("After", {"type": "multilineText"}),
     ("At", {"type": "singleLineText"}),
     ("Audit id", {"type": "number", "options": {"precision": 0}}),
+    ("Ref", {"type": "singleLineText"}),
+    ("Night", {"type": "singleLineText"}),
+    ("Backup", {"type": "singleLineText"}),
 ]
 
 
@@ -66,14 +70,21 @@ def _text(v: Any) -> str:
 
 
 def log(kind: str, *, record_id: str, person_id: int | None, person_name: str, person_email: str = "", bill: str = "",
-        title: str = "", why: str = "", before: Any = None, after: Any = None, conn=None) -> None:
-    """Record one action. Pass ``conn`` to write inside the caller's transaction."""
+        title: str = "", why: str = "", before: Any = None, after: Any = None, ref: str = "", night: str = "", backup: str = "",
+        conn=None) -> None:
+    """Record one action. Pass ``conn`` to write inside the caller's transaction.
+
+    ``ref``: what groups one thing's history (``flag 12``, ``request <id>``). ``backup``: the
+    backup file written before an Airtable change, so a restore can be traced. Actions on test
+    bills (fixture mode) are kept local and never sync."""
     if kind not in KINDS:
         raise ValueError(f"unknown audit kind {kind!r}")
-    args = (kind, record_id, person_id, person_name, person_email, bill[:200], title[:500], why[:5000], _text(before)[:50000], _text(after)[:50000], iso())
+    local = 1 if config.wave_source() == "fixture" or record_id.startswith("recFixture") else 0
+    args = (kind, record_id, person_id, person_name, person_email, bill[:200], title[:500], why[:5000], _text(before)[:50000],
+            _text(after)[:50000], ref[:200], night[:40], backup[:300], local, iso())
     sql = (
-        "INSERT INTO audit_log(kind, record_id, person_id, person_name, person_email, bill, title, why, before, after, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "INSERT INTO audit_log(kind, record_id, person_id, person_name, person_email, bill, title, why, before, after, ref, night, "
+        "backup, local, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     if conn is not None:
         conn.execute(sql, args)
@@ -97,33 +108,32 @@ def fields_for(a: dict[str, Any]) -> dict[str, Any]:
         "After": a["after"],
         "At": a["created_at"],
         "Audit id": a["id"],
+        "Ref": a.get("ref") or "",
+        "Night": a.get("night") or "",
+        "Backup": a.get("backup") or "",
     }
 
 
 def sync_once(limit: int = 50) -> dict[str, int]:
-    """Push waiting actions. Returns counts. Safe to call often."""
-    if not config.airtable_answers_enabled():
-        return {"sent": 0, "failed": 0, "skipped": 1}
-    with connect() as conn:
-        waiting = rows(conn, "SELECT * FROM audit_log WHERE airtable_status IN ('waiting', 'failed') ORDER BY id LIMIT ?", (limit,))
-    if not waiting:
-        return {"sent": 0, "failed": 0, "skipped": 0}
-    from airtable_client import AirtableClient
+    """Push waiting actions (review/outbox.py: retries with backoff, no duplicates). Safe to call often."""
+    from review import outbox
 
-    table = AirtableClient().api.table(os.environ["AIRTABLE_BASE_ID"], table_name())
-    sent = failed = 0
-    for a in waiting:
-        try:
-            rec_id = table.create({k: v for k, v in fields_for(a).items() if v not in (None, "")}, typecast=True)["id"]
-            with transaction() as conn:
-                conn.execute("UPDATE audit_log SET airtable_status = 'synced', airtable_record_id = ?, airtable_error = NULL WHERE id = ?", (rec_id, a["id"]))
-            sent += 1
-        except Exception as exc:  # noqa: BLE001
-            failed += 1
-            with transaction() as conn:
-                conn.execute(
-                    "UPDATE audit_log SET airtable_status = 'failed', airtable_error = ? WHERE id = ?",
-                    (f"{type(exc).__name__}: {str(exc)[:200]}", a["id"]),
-                )
-            logger.warning("review: Airtable action sync failed for audit row %s: %s", a["id"], type(exc).__name__)
-    return {"sent": sent, "failed": failed, "skipped": 0}
+    def table():
+        from airtable_client import AirtableClient
+
+        return AirtableClient().api.table(os.environ["AIRTABLE_BASE_ID"], table_name())
+
+    return outbox.sync(
+        table_sql="audit_log",
+        where_extra="",
+        load_sql=(
+            "SELECT * FROM audit_log WHERE local = 0 AND (airtable_status = 'waiting' "
+            "OR (airtable_status = 'failed' AND (airtable_next_try IS NULL OR airtable_next_try <= ?))) "
+            "ORDER BY (airtable_status = 'failed'), airtable_next_try, id LIMIT ?"
+        ),
+        id_column="Audit id",
+        airtable_table=table,
+        fields_for=fields_for,
+        label="Review Actions",
+        limit=limit,
+    )

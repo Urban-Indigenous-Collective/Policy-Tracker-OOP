@@ -110,9 +110,9 @@ def airtable_reject(record_id: str) -> dict[str, Any]:
     if status != REVIEW_STATUS_PENDING:
         # Approved rows wait for the approval sync to publish them; never turn them into deletions.
         raise ReviewError("changed", f"Its Pending row now says {status or 'nothing'}, so nothing was changed.", 409)
-    _write_backup(record)
+    backup = _write_backup(record)
     client.update_record(client.pending_table, record_id, {"Review Status": REVIEW_STATUS_REJECTED})
-    return record
+    return {**record, "_backup": backup.name}
 
 
 def airtable_restore(record_id: str, before: dict[str, Any]) -> None:
@@ -375,6 +375,9 @@ def _claim(fid: int, me: Person) -> Claim:
                 "WHERE id = ? AND status = 'deciding' AND decided_by = ? AND decided_at = ?",
                 (prior["decided_by"], prior["decided_by_name"], prior["decided_at"], iso(), fid, *claim),
             )
+            email = conn.execute("SELECT email FROM people WHERE id = ?", (prior["decided_by"],)).fetchone()
+        _log("flag_approved", detail(fid), None, who=(prior["decided_by"], prior["decided_by_name"], email[0] if email else ""),
+             why_extra=". Finished after an interrupted write")
         raise ReviewError("decided", "This one was already removed: its Pending row says Rejected.", 409)
     return claim
 
@@ -443,12 +446,21 @@ def decide(me: Person, fid: int, decision: str) -> dict[str, Any]:
     return f
 
 
-def _log(kind: str, f: dict[str, Any], me: Person) -> None:
-    """The audit trail (G7): who did what to which document, and why."""
-    why = f["reasonLabel"] + (f" (kept instead: {f['keep']})" if f.get("keep") else "") + (f". Note: {f['note']}" if f.get("note") else "")
-    audit.log(kind, record_id=f["recordId"], person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
-              bill=f.get("billId") or "", title=f.get("title") or "", why=why,
-              after={"flag": f["id"], "status": f["status"], "flagged_by": f["by"], "waves": f["waves"]})
+def _log(kind: str, f: dict[str, Any], me: Person | None, *, who: tuple[int | None, str, str] | None = None, why_extra: str = "") -> None:
+    """The audit trail (G7): who did what to which document, and why. Written right after the
+    action. For a removal, the Pending row's status before and the backup file are kept."""
+    why = f["reasonLabel"] + (f" (kept instead: {f['keep']})" if f.get("keep") else "") + (f". Note: {f['note']}" if f.get("note") else "") + why_extra
+    pid, name, email = who or (me.id, short_name(me.name, me.email), me.email)  # type: ignore[union-attr]
+    before, backup = None, ""
+    if kind in ("flag_approved", "removed"):
+        with connect() as conn:
+            raw = conn.execute("SELECT airtable_before FROM flags WHERE id = ?", (f["id"],)).fetchone()
+        prior = json.loads((raw[0] if raw else "") or "{}")
+        backup = prior.get("_backup") or ""
+        before = {"Review Status": ((prior.get("fields") or {}).get("Review Status"))} if prior.get("fields") else None
+    audit.log(kind, record_id=f["recordId"], person_id=pid, person_name=name, person_email=email,
+              bill=f.get("billId") or "", title=f.get("title") or "", why=why, ref=f"flag {f['id']}", backup=backup, before=before,
+              after={"status": f["status"], "flagged_by": f["by"], "waves": f["waves"]})
 
 
 def _tell_flagger(fid: int, me: Person) -> None:

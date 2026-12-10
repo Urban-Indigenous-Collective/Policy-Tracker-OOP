@@ -263,6 +263,8 @@ export type NightlyView = {
   needsCount: number;
   agreedWaiting: number;
   houseStyle: string[];
+  /** Rows that gave up on Airtable's review tables after 10 tries (G7); kept in the portal. */
+  syncProblems?: number;
 };
 /** savedPage: last night's text wasn't kept for this row, so quotes were checked against the saved page. */
 /** The holding list (G4): documents every version agreed on, waiting for the 95% bar. */

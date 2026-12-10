@@ -53,11 +53,17 @@ def main() -> int:
     from airtable_client import AirtableClient
 
     client = AirtableClient()
-    existing = {t.get("name") for t in client.get_base_schema().get("tables", [])}
+    tables = {t.get("name"): t for t in client.get_base_schema().get("tables", [])}
     base_id = os.environ["AIRTABLE_BASE_ID"]
     for name, fields, description in plan:
-        if name in existing:
-            print(f"'{name}' already exists; nothing to do.")
+        if name in tables:
+            have = {f.get("name") for f in tables[name].get("fields", [])}
+            missing = [f for f in fields if f["name"] not in have]
+            for f in missing:  # columns added since the table was made
+                client.rest("POST", f"meta/bases/{base_id}/tables/{tables[name]['id']}/fields", f)
+                print(f"'{name}': added column '{f['name']}'.")
+            if not missing:
+                print(f"'{name}' already exists with every column; nothing to do.")
             continue
         client.rest("POST", f"meta/bases/{base_id}/tables", {"name": name, "description": description, "fields": fields})
         print(f"Created '{name}'.")

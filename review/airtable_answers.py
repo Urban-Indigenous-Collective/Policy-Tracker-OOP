@@ -73,54 +73,40 @@ def fields_for(a: dict[str, Any]) -> dict[str, Any]:
 
 
 def sync_once(limit: int = 50) -> dict[str, int]:
-    """Push waiting answers. Returns counts. Safe to call often."""
-    if not config.airtable_answers_enabled():
-        return {"sent": 0, "failed": 0, "skipped": 1}
-    with connect() as conn:
-        waiting = rows(
-            conn,
-            "SELECT a.*, p.name AS person_name, p.email AS person_email FROM answers a JOIN people p ON p.id = a.person_id "
-            "WHERE a.status IN ('recorded', 'pending') AND a.airtable_status IN ('waiting', 'failed') ORDER BY a.id LIMIT ?",
-            (limit,),
-        )
-    if not waiting:
-        return {"sent": 0, "failed": 0, "skipped": 0}
-    from airtable_client import AirtableClient
-
-    client = AirtableClient()
+    """Push waiting answers (review/outbox.py: retries with backoff, no duplicates). Safe to call often."""
     import os
 
-    table = client.api.table(os.environ["AIRTABLE_BASE_ID"], config.airtable_answers_table())
-    sent = failed = 0
-    for a in waiting:
-        try:
-            if a.get("airtable_record_id"):
-                table.update(a["airtable_record_id"], fields_for(a), typecast=True)
-                rec_id = a["airtable_record_id"]
-            else:
-                rec_id = table.create(fields_for(a), typecast=True)["id"]
-            with transaction() as conn:
-                conn.execute(
-                    "UPDATE answers SET airtable_status = 'synced', airtable_record_id = ?, airtable_error = NULL WHERE id = ? AND updated_at = ?",
-                    (rec_id, a["id"], a["updated_at"]),
-                )
-            sent += 1
-        except Exception as exc:  # noqa: BLE001
-            failed += 1
-            with transaction() as conn:
-                conn.execute(
-                    "UPDATE answers SET airtable_status = 'failed', airtable_error = ? WHERE id = ?",
-                    (f"{type(exc).__name__}: {str(exc)[:200]}", a["id"]),
-                )
-            logger.warning("review: Airtable answer sync failed for answer %s: %s", a["id"], type(exc).__name__)
-    return {"sent": sent, "failed": failed, "skipped": 0}
+    from review import outbox
+
+    def table():
+        from airtable_client import AirtableClient
+
+        return AirtableClient().api.table(os.environ["AIRTABLE_BASE_ID"], config.airtable_answers_table())
+
+    return outbox.sync(
+        table_sql="answers",
+        where_extra=" AND updated_at = ?",  # changed while syncing: send again
+        load_sql=(
+            "SELECT a.*, p.name AS person_name, p.email AS person_email FROM answers a JOIN people p ON p.id = a.person_id "
+            "WHERE a.status IN ('recorded', 'pending') AND a.record_id NOT LIKE 'recFixture%' AND (a.airtable_status = 'waiting' "
+            "OR (a.airtable_status = 'failed' AND (a.airtable_next_try IS NULL OR a.airtable_next_try <= ?))) "
+            "ORDER BY (a.airtable_status = 'failed'), a.airtable_next_try, a.id LIMIT ?"
+        ),
+        id_column="Review answer id",
+        airtable_table=table,
+        fields_for=fields_for,
+        label="Review Answers",
+        limit=limit,
+        updates=True,
+    )
 
 
 def mark_changed(answer_id: int) -> None:
     """A settled answer changed (undone, reopened): queue its Airtable row for an update."""
     with transaction() as conn:
         conn.execute(
-            "UPDATE answers SET airtable_status = 'waiting', updated_at = ? WHERE id = ? AND airtable_record_id IS NOT NULL",
+            "UPDATE answers SET airtable_status = 'waiting', airtable_attempts = 0, airtable_next_try = NULL, updated_at = ? "
+            "WHERE id = ? AND airtable_record_id IS NOT NULL",
             (iso(), answer_id),
         )
 

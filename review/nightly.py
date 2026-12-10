@@ -228,7 +228,14 @@ def needs_person(me: Person) -> dict[str, Any]:
         "needsCount": len(open_expl) + len(open_parked),
         "agreedWaiting": int(wave.get("agreed_waiting") or 0),
         "houseStyle": HOUSE_STYLE,
+        "syncProblems": _sync_problems(),
     }
+
+
+def _sync_problems() -> int:
+    from review import outbox
+
+    return outbox.problems()
 
 
 def _queued_requests(action: str) -> list[dict[str, Any]]:
@@ -404,9 +411,10 @@ def approve(me: Person, record_id: str, body: dict[str, Any]) -> dict[str, Any]:
         return {"approved": False, "problems": problems, "pass": False, "savedPage": saved_page}
     fields, notes = _closing_fields()({"final": answers, "reviewed": {}}, {q: {"explanation": t} for q, t in texts.items()}, current)
     fields.update({"Flags open": 0, "Review Status": "Approved"})
+    backup = ""
     if not (_fixture() and not os.getenv("NIGHTLY_VOTE_DIR")):
         try:
-            _write_backup(record)
+            backup = _write_backup(record)
             client = _client()
             client.update_record(client.pending_table, record_id, fields)
         except Exception as exc:  # noqa: BLE001
@@ -422,18 +430,19 @@ def approve(me: Person, record_id: str, body: dict[str, Any]) -> dict[str, Any]:
                   bill=_bill_label(record_id), title=held.get("title") or "",
                   why=(held.get("why") or "") + (f". Removed summary sentences: {notes.get('removed_sentences')}" if notes.get("removed_sentences") else ""),
                   before={q: ((held.get("explanations") or {}).get(q) or {}).get("explanation") for q in edited},
-                  after={"answers": answers, "edited explanations": edited}, conn=conn)
+                  after={"answers": answers, "edited explanations": edited}, night=night, backup=backup, conn=conn)
     waves.clear_cache()
     return {"approved": True, "problems": problems, "pass": True, "savedPage": saved_page, "removedSentences": notes.get("removed_sentences") or []}
 
 
-def _write_backup(record: dict[str, Any]) -> None:
+def _write_backup(record: dict[str, Any]) -> str:
     d = config.db_path().parent / "backups" / "review_nightly"
     d.mkdir(parents=True, exist_ok=True)
     path = d / f"{utc_now().strftime('%Y%m%d-%H%M%S-%f')}-{record.get('id', 'record')}.json"
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False, default=str, indent=1))
+    return path.name
 
 
 # --- parked ---------------------------------------------------------------------------
@@ -455,7 +464,8 @@ def try_again(me: Person, record_id: str) -> dict[str, Any]:
             (res.get("night") or "", record_id, me.id, short_name(me.name, me.email), json.dumps({"request_id": request_id}), iso()),
         )
         audit.log("try_again", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
-                  bill=_bill_label(record_id), why="Parked after failed nights", after={"request_id": request_id}, conn=conn)
+                  bill=_bill_label(record_id), why="Parked after failed nights", ref=f"request {request_id}" if request_id else "",
+                  night=res.get("night") or "", conn=conn)
     return {"queued": True}
 
 
@@ -478,11 +488,14 @@ def _undo(me: Person, record_id: str, action: str, taken_message: str) -> dict[s
         ns = _ns()
         if ns.request_taken(request_id):
             raise ReviewError("taken", taken_message, 409)
-        ns.append_request("cancel", record_id, by=me.email, cancels=request_id, note="Undo (review portal)")
+        cancel_id = ns.append_request("cancel", record_id, by=me.email, cancels=request_id, note="Undo (review portal)")["id"]
+    else:
+        cancel_id = ""
     with transaction() as conn:
         conn.execute("DELETE FROM nightly_actions WHERE id = ?", (act[0],))
         audit.log("request_cancelled", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
-                  bill=_bill_label(record_id), why=f"Took back {action.replace('_', ' ')}", before={"request_id": request_id}, conn=conn)
+                  bill=_bill_label(record_id), why=f"Took back {action.replace('_', ' ')}", ref=f"request {request_id}" if request_id else "",
+                  after={"cancel request": cancel_id, "cancels": request_id} if request_id else None, conn=conn)
     return {"queued": False}
 
 
@@ -595,7 +608,7 @@ def review_now(me: Person, record_id: str) -> dict[str, Any]:
             (record_id, me.id, short_name(me.name, me.email), json.dumps({"request_id": request_id}), iso()),
         )
         audit.log("review_now", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
-                  bill=_bill_label(record_id), why="Every version agreed; asked for a full review", after={"request_id": request_id}, conn=conn)
+                  bill=_bill_label(record_id), why="Every version agreed; asked for a full review", ref=f"request {request_id}" if request_id else "", conn=conn)
     return {"queued": True}
 
 

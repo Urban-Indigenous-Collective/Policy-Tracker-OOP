@@ -471,6 +471,11 @@ export function Nightly() {
                 <p className={BODY}>Nothing needs a person this morning. Every finished document passed its checks.</p>
               </section>
             ) : null}
+            {view.syncProblems ? (
+              <p role="status" className="m-0 max-w-[820px] px-1 text-[15px] leading-[26px] text-review-yellow">
+                {view.syncProblems} {view.syncProblems === 1 ? "row" : "rows"} of the review trail couldn’t reach Airtable after 10 tries. They’re kept in the portal; the server log says why.
+              </p>
+            ) : null}
             {view.notes.map((n) => (
               <p key={n.recordId + n.kind} className="m-0 max-w-[820px] px-1 text-[15px] leading-[26px] text-foreground-muted">
                 <span className="font-semibold text-foreground">Also: </span>
