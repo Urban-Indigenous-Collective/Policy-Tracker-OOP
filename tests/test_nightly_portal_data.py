@@ -206,3 +206,15 @@ def test_held_rows_keep_the_text_their_explanations_were_checked_against(tmp_pat
     assert ns.held_source_text("recB") is None and ns.held_source_text("../etc") is None
     ns.save_held_texts(close, ["recB"])  # next night: recA isn't held any more
     assert ns.held_source_text("recA") is None and ns.held_source_text("recB") == "Other.\n"
+
+
+def test_review_now_goes_in_even_when_the_wave_is_full():
+    full = [{"id": f"recOpen{i}", "fields": {"Review Status": "Pending Review", "Flags open": 1, "Needs check": LINE_SPLIT,
+                                              "Bill Overview (Link)": "https://x.gov/a", "Discovered On": "2026-08-01"}} for i in range(20)]
+    asked = {"id": "recAsked", "fields": {"Review Status": "Pending Review", "Bill Overview (Link)": "https://x.gov/b", "Discovered On": "2026-08-02"}}
+    other = {"id": "recOther", "fields": {"Review Status": "Pending Review", "Bill Overview (Link)": "https://x.gov/c", "Discovered On": "2026-08-01"}}
+    from datetime import datetime, timezone
+
+    plan = overnight_eval.plan_wave(full + [asked, other], settled_items=set(), reusable={}, state={"review_now": ["recAsked"]},
+                                    now=datetime(2026, 12, 10, tzinfo=timezone.utc))
+    assert plan["fresh"] == ["recAsked"] and plan["full_review_ids"] == ["recAsked"]
