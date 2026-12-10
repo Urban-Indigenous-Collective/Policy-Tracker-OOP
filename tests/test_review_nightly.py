@@ -256,7 +256,7 @@ def test_the_holding_list_shows_agreed_documents_with_their_answers(client, revi
     assert [r["recordId"] for r in h["rows"]] == ["recFixtureAJR17", "recFixtureHB251036"]  # longest wait first
     row = h["rows"][0]
     # The type is the nightly job's own guess_doc_type, whatever it says.
-    assert row["billId"] == "AJR17" and row["type"] == "bill" and row["answers"]["gender_inclusive"] == "Yes"
+    assert row["billId"] == "AJR17" and row["type"] == "resolution" and row["answers"]["gender_inclusive"] == "Yes"
     assert row["waitedDays"] > 0 and row["asked"] is False
     assert [q["label"] for q in h["questions"]][0] == "Representation"
 
@@ -311,3 +311,10 @@ def test_an_older_nightly_actions_table_is_migrated(tmp_path):
     with db.transaction(path) as c:
         c.execute("INSERT INTO nightly_actions(record_id, action, created_at) VALUES ('rec2', 'review_now', 'y')")
         assert [r[0] for r in c.execute("SELECT record_id FROM nightly_actions ORDER BY id")] == ["rec1", "rec2"]
+
+
+def test_a_review_now_document_whose_vote_failed_stays_on_the_list(client, live, tmp_path):  # noqa: F811
+    _setup(client)
+    (tmp_path / "nightly" / "nightly_vote_state.json").write_text(json.dumps({"agreed": [], "review_now": [HR]}))
+    rows = client.get("/api/review/nightly/holding").get_json()["rows"]
+    assert [r["recordId"] for r in rows] == [HR] and rows[0]["placed"] is True and rows[0]["asked"] is True

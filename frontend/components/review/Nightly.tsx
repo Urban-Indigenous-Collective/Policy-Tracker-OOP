@@ -323,6 +323,8 @@ function HoldingRowView({ r, onChanged }: { r: HoldingRow; onChanged: () => Prom
         <span className="flex items-center justify-end gap-2.5">
           {r.flagged ? (
             <span className="text-[13px] font-semibold text-review-yellow">Flagged</span>
+          ) : r.placed ? (
+            <span className="text-[13px] font-semibold text-review-mint">Goes in tonight</span>
           ) : r.asked ? (
             <>
               <span className="text-[13px] font-semibold text-review-mint">In tonight’s wave</span>

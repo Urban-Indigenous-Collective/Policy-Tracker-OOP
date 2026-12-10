@@ -523,7 +523,10 @@ def holding(me: Person) -> dict[str, Any]:
         placed: list[str] = []
     else:
         state = _ns().load_state()
-        ids, placed = list(state.get("agreed") or []), list(state.get("review_now") or [])
+        placed = list(state.get("review_now") or [])
+        # A Review now document whose vote failed one night leaves "agreed" but stays in
+        # review_now until it's placed: keep it on the list, marked as going in tonight.
+        ids = list(dict.fromkeys([*(state.get("agreed") or []), *placed]))
     try:
         records = _agreed_rows(ids)
     except Exception:  # noqa: BLE001
@@ -553,6 +556,8 @@ def holding(me: Person) -> dict[str, Any]:
             "answers": {q: normalize_answer(f.get(col)) or "" for q, col in EVAL_FIELDS.items()},
             "waitedDays": waited,
             "asked": rec["id"] in asked or rec["id"] in placed,
+            # A night already read the request: it goes in the next wave, no Undo.
+            "placed": rec["id"] in placed,
             "flagged": rec["id"] in aside,
             "link": str(f.get("Bill Overview (Link)") or f.get("Bill Text") or ""),
         })

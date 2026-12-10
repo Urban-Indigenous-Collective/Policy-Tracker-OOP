@@ -275,6 +275,8 @@ export type HoldingRow = {
   answers: Record<string, Tier | "">;
   waitedDays: number | null;
   asked: boolean;
+  /** A night already took the request: it goes in the next wave (no Undo). */
+  placed: boolean;
   flagged: boolean;
   link: string;
 };
