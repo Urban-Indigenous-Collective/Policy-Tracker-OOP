@@ -102,14 +102,17 @@ def sweep(text: str, wave: str, quote_spans: list[list[int]], *, limit: int = 40
         seen.add(key)
         if any(qs < s1 and start < qe for qs, qe in quote_spans):
             continue  # the voters already quoted it
-        hit = pat.search(sentence)
-        if not hit:
+        hits = list(pat.finditer(sentence))
+        if not hits:
             continue
+        # Mark the first hit still in force; the line is "deleted" only when every hit sits
+        # inside [- -] markup ("shall [-prevent and-] reduce violence" stays in force).
+        live = [h for h in hits if not any(x <= start + h.start() < y for x, y in deleted)]
+        hit = (live or hits)[0]
         a, e = hit.start(), hit.end()
         while e < len(sentence) and (sentence[e].isalnum() or sentence[e] == "-"):
             e += 1  # finish the word ("prevent" in "prevention")
-        at = start + a
-        tag = "deleted" if any(a <= at < b for a, b in deleted) else ("recital" if re.match(r"whereas\b", sentence, re.I) else "")
+        tag = "deleted" if not live else ("recital" if re.match(r"whereas\b", sentence, re.I) else "")
         lines.append(
             {
                 "n": len(lines) + 1,

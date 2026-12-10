@@ -70,3 +70,8 @@ def test_the_bill_screen_gets_the_lines_and_anchors_them_in_the_document(client)
     assert sw["words"] and all("tag" in x for x in sw["lines"])
     anchored = {m["n"] for b in d["blocks"] for m in b.get("sweeps", [])}
     assert anchored == {x["n"] for x in sw["lines"]}
+
+
+def test_a_line_with_a_hit_still_in_force_isnt_tagged_deleted():
+    lines = _marks("The office shall [-prevent and-] reduce violence by 1.5 percent.", "prevention_efforts")
+    assert lines[0]["tag"] == "" and lines[0]["mark"].lower() == "reduce"
