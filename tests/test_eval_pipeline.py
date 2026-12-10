@@ -104,6 +104,10 @@ def test_select_work_items_scope_and_exclusions():
 def test_resolution_guess():
     assert ep.guess_doc_type({"Bill Overview (Link)": "https://legiscan.com/ID/bill/HCR033/2024", "Name": "x", "Bill Number": "HCR033"}) == "resolution"
     assert ep.guess_doc_type({"Bill Overview (Link)": "https://legiscan.com/ID/bill/HB1/2024", "Name": "Joint Resolution recognizing"}) == "resolution"
+    for number in ("AJR17", "ACR25", "AR12", "LR45", "SJM3", "HR159"):
+        assert ep.guess_doc_type({"Bill Overview (Link)": f"https://legiscan.com/CA/bill/{number}/2023", "Name": "x"}) == "resolution", number
+    for number in ("AB31", "HB958", "SB40", "SF3872", "HF1212", "A08347"):
+        assert ep.guess_doc_type({"Bill Overview (Link)": f"https://legiscan.com/MN/bill/{number}/2025", "Name": "x"}) == "bill", number
 
 
 def test_claimcheck_unanchored_support_is_not_support():

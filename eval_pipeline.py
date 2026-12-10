@@ -209,14 +209,18 @@ def load_family_types(path: Path | str) -> dict[str, str]:
         return {}
 
 
+# Resolution numbers: House/Senate/Assembly (A: CA, NV, NY, WI), with Concurrent / Joint, then
+# Resolution or Memorial (HR, SCR, AJR, HJM…), and Nebraska's LR. LegiScan files US House and
+# Senate resolutions as HR / SR and bills as HB / SB.
 _RESOLUTION_HINT = re.compile(
-    r"\b(resolution|memorial|concurrent|joint resolution)\b|\b[HS]C?J?[RM]\d", re.I
+    r"\b(resolution|memorial|concurrent|joint resolution)\b|\b(?:[HSA]C?J?[RM]|LR)\s?\d", re.I
 )
 
 
 def guess_doc_type(fields: dict[str, Any]) -> str:
     url = str(record_url(fields)).lower()
-    title = f"{fields.get('Name') or ''} {fields.get('Bill Number') or ''}"
+    number = re.search(r"/bill/([A-Za-z]+\d+)", url)
+    title = f"{fields.get('Name') or ''} {fields.get('Bill Number') or ''} {number.group(1) if number else ''}"
     if "legiscan.com" in url:
         return "resolution" if _RESOLUTION_HINT.search(title) else "bill"
     return "other"
