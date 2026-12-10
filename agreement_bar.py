@@ -54,24 +54,22 @@ def load_items_log(path: Path) -> list[dict[str, Any]]:
 
 
 def first_answers(db_path: str | Path) -> dict[str, str]:
-    """item id -> the reviewer's first answer, given before the proposed answer was shown.
-    The earliest answer that wasn't undone; an answer after an undo isn't blind any more."""
+    """item id -> the reviewer's blind answer: ``first_answer`` on the item's earliest row,
+    whatever its status. The portal shows the proposed answer only after that first answer is
+    recorded, and re-answering (undo, going over a wave again, a rule change reopening it)
+    adds a new row from someone who has seen it. Dropping or replacing undone rows would
+    leave out exactly the answers a reviewer changed after seeing the proposal, pushing
+    accuracy up."""
     if not db_path or not Path(db_path).exists():
         return {}
     conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
     try:
-        rows = conn.execute("SELECT item_id, first_answer, status FROM answers ORDER BY id").fetchall()
+        rows = conn.execute("SELECT item_id, first_answer FROM answers ORDER BY id").fetchall()
     finally:
         conn.close()
     out: dict[str, str] = {}
-    undone: set[str] = set()
-    for item_id, first, status in rows:
-        if item_id in out or item_id in undone:
-            continue
-        if status == "undone":
-            undone.add(item_id)
-            continue
-        out[item_id] = first or ""
+    for item_id, first in rows:
+        out.setdefault(item_id, first or "")
     return out
 
 

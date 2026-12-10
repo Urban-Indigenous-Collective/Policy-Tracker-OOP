@@ -114,7 +114,8 @@ def _db(tmp_path, rows):
 
 def test_first_answers_are_the_blind_ones(tmp_path):
     db = _db(tmp_path, [(1, "recA:m", "Yes", "recorded"), (2, "recA:m", "No", "recorded"), (3, "recB:m", "Yes", "undone"), (4, "recB:m", "No", "recorded"), (5, "recC:m", "Somewhat", "open")])
-    assert agreement_bar.first_answers(db) == {"recA:m": "Yes", "recC:m": "Somewhat"}
+    # the earliest row per item, whatever its status: an undone first answer was still blind
+    assert agreement_bar.first_answers(db) == {"recA:m": "Yes", "recB:m": "Yes", "recC:m": "Somewhat"}
 
 
 def test_progress_counts_only_agreed_answers_and_needs_the_interval_above_the_bar():
