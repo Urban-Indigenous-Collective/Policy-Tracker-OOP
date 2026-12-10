@@ -26,7 +26,7 @@ import os
 import re
 from typing import Any
 
-from review import config, waves
+from review import audit, config, waves
 from review.auth import Person, short_name
 from review.db import connect, iso, row, transaction, utc_now
 from review.service import ReviewError, lock_state
@@ -275,6 +275,10 @@ def save(me: Person, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
                 "INSERT INTO detail_edits(record_id, person_id, person_name, before, after, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (record_id, me.id, short_name(me.name, me.email), json.dumps(before, default=str), json.dumps(changes, default=str), iso()),
             )
+            label = (items[0]["billId"] if items else "") or str(current.get("Bill Number") or "")
+            audit.log("details_edited", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
+                      bill=label, title=str(current.get("Name") or ""), why="Changed: " + ", ".join(sorted(changes)),
+                      before=before, after=changes, conn=conn)
         waves.clear_cache()  # the title and state on the bill screen come from the wave cache
     merged = {**current, **changes}
     out = _view(record_id, merged)

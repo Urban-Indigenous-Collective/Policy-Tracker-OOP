@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Create the Airtable table the review panel writes answers to ("Review Answers").
+"""Create the Airtable tables the review panel writes its trail to: "Review Answers" (one row per
+reviewer answer) and "Review Actions" (one row per flag, decision, detail edit, explanation
+approval and request to the nightly job; review/audit.py).
 
 Dry run by default: prints the columns it would create. Pass --apply to create the table in
 the base from AIRTABLE_BASE_ID. Needs a token with schema.bases:write. Afterwards set
@@ -23,31 +25,43 @@ from dotenv import load_dotenv  # noqa: E402
 load_dotenv()
 
 from review import config  # noqa: E402
+from review import audit  # noqa: E402
 from review.airtable_answers import COLUMNS  # noqa: E402
+
+
+TABLES = [
+    (lambda: config.airtable_answers_table(), COLUMNS, "Answers recorded in the review panel (one row per reviewer answer)."),
+    (audit.table_name, audit.COLUMNS, "Actions taken in the review panel: flags and decisions, detail edits, explanation approvals, requests to the nightly job."),
+]
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    name = config.airtable_answers_table()
-    fields = [{"name": col, **spec} for col, spec in COLUMNS]
-    print(f"Table: {name}")
-    for f in fields:
-        print(f"  - {f['name']} ({f['type']})")
+    plan = []
+    for name_fn, columns, description in TABLES:
+        name = name_fn()
+        fields = [{"name": col, **spec} for col, spec in columns]
+        plan.append((name, fields, description))
+        print(f"Table: {name}")
+        for f in fields:
+            print(f"  - {f['name']} ({f['type']})")
     if not args.apply:
-        print("Dry run. Pass --apply to create it.")
+        print("Dry run. Pass --apply to create them.")
         return 0
     from airtable_client import AirtableClient
 
     client = AirtableClient()
     existing = {t.get("name") for t in client.get_base_schema().get("tables", [])}
-    if name in existing:
-        print(f"'{name}' already exists; nothing to do.")
-        return 0
     base_id = os.environ["AIRTABLE_BASE_ID"]
-    client.rest("POST", f"meta/bases/{base_id}/tables", {"name": name, "description": "Answers recorded in the review panel (one row per reviewer answer).", "fields": fields})
-    print(f"Created '{name}'. Set REVIEW_AIRTABLE_ANSWERS=on to start syncing.")
+    for name, fields, description in plan:
+        if name in existing:
+            print(f"'{name}' already exists; nothing to do.")
+            continue
+        client.rest("POST", f"meta/bases/{base_id}/tables", {"name": name, "description": description, "fields": fields})
+        print(f"Created '{name}'.")
+    print("Set REVIEW_AIRTABLE_ANSWERS=on on the server to start syncing both.")
     return 0
 
 

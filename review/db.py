@@ -211,6 +211,27 @@ CREATE TABLE IF NOT EXISTS nightly_actions (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_nightly_actions ON nightly_actions(night, record_id);
+
+-- The audit trail beyond answers (G7): one row per portal action, the outbox for the
+-- "Review Actions" table in Airtable (review/audit.py).
+CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL,
+    record_id TEXT NOT NULL DEFAULT '',
+    person_id INTEGER REFERENCES people(id),
+    person_name TEXT NOT NULL DEFAULT '',
+    person_email TEXT NOT NULL DEFAULT '',
+    bill TEXT NOT NULL DEFAULT '',
+    title TEXT NOT NULL DEFAULT '',
+    why TEXT NOT NULL DEFAULT '',
+    before TEXT NOT NULL DEFAULT '',
+    after TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    airtable_status TEXT NOT NULL DEFAULT 'waiting',
+    airtable_record_id TEXT,
+    airtable_error TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_status ON audit_log(airtable_status, id);
 """
 
 _init_lock = threading.Lock()

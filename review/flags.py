@@ -20,7 +20,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-from review import config, emails, waves
+from review import audit, config, emails, waves
 from review.auth import Person, short_name
 from review.db import connect, iso, parse_iso, row, rows, transaction, utc_now
 from review.rules import RULES
@@ -306,9 +306,11 @@ def flag(me: Person, item_id: str, *, reason: str, keep: str = "", note: str = "
     if direct:
         _approve(fid, claim)
         f = detail(fid, me)
+        _log("removed", f, me)
         notify_slack(f"{who} removed {_doc(f)} from the tracker: {f['reasonLabel'].lower()}.")
         return f
     f = detail(fid, me)
+    _log("flagged", f, me)
     _tell_managers(f, exclude=me.id)
     where = ", ".join(f["waves"])
     notify_slack(
@@ -436,8 +438,17 @@ def decide(me: Person, fid: int, decision: str) -> dict[str, Any]:
                 (iso(), fid, *claim),
             )
     f = detail(fid, me)
+    _log("flag_approved" if decision == "approve" else "flag_declined", f, me)
     _tell_flagger(fid, me)
     return f
+
+
+def _log(kind: str, f: dict[str, Any], me: Person) -> None:
+    """The audit trail (G7): who did what to which document, and why."""
+    why = f["reasonLabel"] + (f" (kept instead: {f['keep']})" if f.get("keep") else "") + (f". Note: {f['note']}" if f.get("note") else "")
+    audit.log(kind, record_id=f["recordId"], person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
+              bill=f.get("billId") or "", title=f.get("title") or "", why=why,
+              after={"flag": f["id"], "status": f["status"], "flagged_by": f["by"], "waves": f["waves"]})
 
 
 def _tell_flagger(fid: int, me: Person) -> None:
@@ -469,7 +480,9 @@ def undo(me: Person, fid: int) -> dict[str, Any]:
             cur = conn.execute("UPDATE flags SET status = 'withdrawn' WHERE id = ? AND status = 'waiting'", (fid,))
             if not cur.rowcount:
                 raise ReviewError("decided", "A rule manager just decided this one.", 409)
-        return detail(fid, me)
+        out = detail(fid, me)
+        _log("flag_withdrawn", out, me)
+        return out
     if not me.is_rule_manager:
         raise ReviewError("forbidden", "Only rule managers can undo a decision.", 403)
     if f["status"] == "declined":
@@ -481,7 +494,9 @@ def undo(me: Person, fid: int) -> dict[str, Any]:
                 "UPDATE flags SET status = 'waiting', decided_by = NULL, decided_by_name = '', decided_at = NULL WHERE id = ? AND status = 'declined'",
                 (fid,),
             )
-        return detail(fid, me)
+        out = detail(fid, me)
+        _log("flag_undone", out, me)
+        return out
     if f["status"] != "approved":
         raise ReviewError("not_found", "Nothing to undo.", 404)
     try:
@@ -499,4 +514,6 @@ def undo(me: Person, fid: int) -> dict[str, Any]:
                 "UPDATE flags SET status = 'waiting', decided_by = NULL, decided_by_name = '', decided_at = NULL, airtable_at = NULL WHERE id = ?",
                 (fid,),
             )
-    return detail(fid, me)
+    out = detail(fid, me)
+    _log("flag_undone", out, me)
+    return out

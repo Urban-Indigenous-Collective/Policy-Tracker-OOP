@@ -126,11 +126,17 @@ def mark_changed(answer_id: int) -> None:
 
 
 def _loop() -> None:
+    from review import audit
+
     while True:
         try:
             sync_once()
         except Exception:  # noqa: BLE001
             logger.exception("review: Airtable answer sync loop error")
+        try:
+            audit.sync_once()  # the "Review Actions" trail (G7), same switch
+        except Exception:  # noqa: BLE001
+            logger.exception("review: Airtable action sync loop error")
         time.sleep(60)
 
 

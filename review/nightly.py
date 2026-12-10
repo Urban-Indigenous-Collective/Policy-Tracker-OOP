@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from review import config, waves
+from review import audit, config, waves
 from review.auth import Person, short_name
 from review.db import connect, iso, rows, transaction, utc_now
 from review.service import ReviewError, lock_state
@@ -412,11 +412,17 @@ def approve(me: Person, record_id: str, body: dict[str, Any]) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001
             logger.exception("review nightly: couldn't approve %s", record_id)
             raise ReviewError("airtable", AIRTABLE_DOWN, 502) from exc
+    edited = {q: t for q, t in texts.items() if t != (((held.get("explanations") or {}).get(q) or {}).get("explanation") or "")}
     with transaction() as conn:
         conn.execute(
             "INSERT INTO nightly_actions(night, record_id, action, person_id, person_name, detail, created_at) VALUES (?, ?, 'approved', ?, ?, ?, ?)",
             (night, record_id, me.id, short_name(me.name, me.email), json.dumps({"explanations": texts, "removed_sentences": notes.get("removed_sentences")}), iso()),
         )
+        audit.log("explanations_approved", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
+                  bill=_bill_label(record_id), title=held.get("title") or "",
+                  why=(held.get("why") or "") + (f". Removed summary sentences: {notes.get('removed_sentences')}" if notes.get("removed_sentences") else ""),
+                  before={q: ((held.get("explanations") or {}).get(q) or {}).get("explanation") for q in edited},
+                  after={"answers": answers, "edited explanations": edited}, conn=conn)
     waves.clear_cache()
     return {"approved": True, "problems": problems, "pass": True, "savedPage": saved_page, "removedSentences": notes.get("removed_sentences") or []}
 
@@ -448,6 +454,8 @@ def try_again(me: Person, record_id: str) -> dict[str, Any]:
             "INSERT INTO nightly_actions(night, record_id, action, person_id, person_name, detail, created_at) VALUES (?, ?, 'try_again', ?, ?, ?, ?)",
             (res.get("night") or "", record_id, me.id, short_name(me.name, me.email), json.dumps({"request_id": request_id}), iso()),
         )
+        audit.log("try_again", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
+                  bill=_bill_label(record_id), why="Parked after failed nights", after={"request_id": request_id}, conn=conn)
     return {"queued": True}
 
 
@@ -473,6 +481,8 @@ def _undo(me: Person, record_id: str, action: str, taken_message: str) -> dict[s
         ns.append_request("cancel", record_id, by=me.email, cancels=request_id, note="Undo (review portal)")
     with transaction() as conn:
         conn.execute("DELETE FROM nightly_actions WHERE id = ?", (act[0],))
+        audit.log("request_cancelled", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
+                  bill=_bill_label(record_id), why=f"Took back {action.replace('_', ' ')}", before={"request_id": request_id}, conn=conn)
     return {"queued": False}
 
 
@@ -584,6 +594,8 @@ def review_now(me: Person, record_id: str) -> dict[str, Any]:
             "INSERT INTO nightly_actions(night, record_id, action, person_id, person_name, detail, created_at) VALUES ('', ?, 'review_now', ?, ?, ?, ?)",
             (record_id, me.id, short_name(me.name, me.email), json.dumps({"request_id": request_id}), iso()),
         )
+        audit.log("review_now", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
+                  bill=_bill_label(record_id), why="Every version agreed; asked for a full review", after={"request_id": request_id}, conn=conn)
     return {"queued": True}
 
 
