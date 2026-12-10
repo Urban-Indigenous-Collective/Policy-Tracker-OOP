@@ -384,7 +384,7 @@ function HoldingList({ holding, bar, onChanged }: { holding: Holding; bar: Bar |
           </div>
         </div>
       ) : !holding.error ? (
-        <p className={BODY}>Nothing is waiting. Documents every version agreed on show up here until agreed answers prove 95% right.</p>
+        <p className={BODY}>Nothing is waiting. Documents every version agreed on wait here while agreed answers are being proven 95% right.</p>
       ) : null}
     </section>
   );
@@ -433,12 +433,12 @@ function BarCard({ bar }: { bar: Bar }) {
           <span className="absolute right-0">100%</span>
         </div>
         <p className="m-0 mt-2.5 text-[13px] leading-[22px] text-muted">
-          The dot is the rate so far. The band is where the true rate sits, 95% sure. The yellow line is the bar: once the whole band clears it, agreed answers publish without a person.
+          The dot is the rate so far. The band is where the true rate sits, 95% sure. The yellow line is the bar; it’s proven once the whole band clears it. Each document type publishes without a person once its own band clears the line, so bills can go before press releases. This overall rate is for context.
         </p>
       </div>
       {types.length ? (
         <div className="flex flex-col gap-4">
-          <span className={`${LABEL} text-muted`}>BY DOCUMENT TYPE</span>
+          <span className={`${LABEL} text-muted`}>BY DOCUMENT TYPE · EACH IS PROVEN ON ITS OWN</span>
           <div className="flex flex-wrap gap-x-10 gap-y-3.5 text-[15px] leading-[26px]">
             {types.map(([t, s]) => (
               <span key={t}>
@@ -539,8 +539,8 @@ export function Nightly() {
               <span className={`${LABEL} text-muted`}>WAITING TO PUBLISH ON THEIR OWN</span>
               <span className="font-mono text-[44px] font-bold leading-[52px] text-accent">{holding ? holding.total : view.agreedWaiting}</span>
               <span className="text-[15px] leading-[26px] text-foreground-muted">
-                Every version agreed. They publish on their own once agreed answers prove 95% right
-                {bar?.overall.answers ? ` (${pct(bar.overall.accuracy)} so far)` : ""}.
+                Every version agreed. They wait until agreed answers are proven 95% right
+                {bar?.overall.answers ? ` (${pct(bar.overall.accuracy)} overall so far)` : ""}. Each document type goes on its own once it’s proven.
               </span>
             </a>
           </div>
