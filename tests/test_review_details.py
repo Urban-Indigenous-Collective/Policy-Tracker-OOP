@@ -31,15 +31,23 @@ def _setup(client):  # noqa: F811
     sign_in(client, "maya@example.com")
 
 
-def _save(client, body, item=HR136):  # noqa: F811
-    return client.post(f"/api/review/items/{item}/details", json=body, headers=H)
+def _loaded(client, item=HR136):  # noqa: F811
+    d = client.get(f"/api/review/items/{item}/details").get_json()
+    return {k: d[k] for k in ("state", "name", "categories", "summary", "link")}
+
+
+def _save(client, changes, item=HR136, loaded=None):  # noqa: F811
+    """Save like the card does: what it loaded, plus the form with these changes."""
+    loaded = loaded or _loaded(client, item)
+    return client.post(f"/api/review/items/{item}/details", json={"loaded": loaded, "value": {**loaded, **changes}}, headers=H)
 
 
 def test_details_read_the_pending_row(client, airtable):  # noqa: F811
     _setup(client)
     d = client.get(f"/api/review/items/{HR136}/details").get_json()
     assert d["state"] == "HI" and d["stateText"] == "HI · Hawaii" and d["name"] == "Women, Girls, and Girls"
-    assert d["categories"] == ["Taskforce"] and d["otherCategories"] == ["['Data Collection'"]
+    # An old stringified-list entry counts as the category inside it.
+    assert d["categories"] == ["Taskforce", "Data Collection"] and d["otherCategories"] == ["['Data Collection'"]
     assert d["categoryChoices"][0] == "Taskforce" and len(d["categoryChoices"]) == 6
     assert {"code": "National", "name": "National"} in d["states"]
 
@@ -48,11 +56,11 @@ def test_save_writes_only_changed_fields_after_a_backup(client, airtable):  # no
     from review import config
 
     _setup(client)
-    resp = _save(client, {"state": "HI", "name": "Women and Girls", "categories": ["Taskforce", "Data Collection"], "summary": "Old.", "link": "https://example.org/hr136"})
+    resp = _save(client, {"name": "Women and Girls", "categories": ["Taskforce", "MMIP Relatives"]})
     assert resp.status_code == 200
     d = resp.get_json()
     assert d["changed"] == ["Categories", "Name"] and d["name"] == "Women and Girls"
-    assert airtable.writes == [("recFixtureHR136", {"Name": "Women and Girls", "Categories": ["Taskforce", "Data Collection"]})]
+    assert airtable.writes == [("recFixtureHR136", {"Name": "Women and Girls", "Categories": ["Taskforce", "MMIP Relatives"]})]
     backup = next((config.db_path().parent / "backups" / "review_details").glob("*-recFixtureHR136.json"))
     assert json.loads(backup.read_text())["fields"]["Name"] == "Women, Girls, and Girls"
     assert oct(backup.stat().st_mode & 0o777) == "0o600"
@@ -134,3 +142,58 @@ def test_wave_items_read_pendings_real_field_names():
     finally:
         waves.parse_needs_check = orig
     assert it["title"] == "A Name" and it["link"] == "https://x.org/sb1"
+
+
+def test_saving_one_field_leaves_the_others_alone(client, airtable):  # noqa: F811
+    _setup(client)
+    resp = _save(client, {"state": "MT"})
+    assert resp.get_json()["changed"] == ["State"]
+    # The old stringified entry stays: nobody changed the categories.
+    assert airtable.writes == [("recFixtureHR136", {"State": "MT"})]
+
+
+def test_a_field_changed_underneath_gets_a_409_and_isnt_reverted(client, airtable):  # noqa: F811
+    _setup(client)
+    loaded = _loaded(client)
+    # The nightly close-out trims the summary while the card is open.
+    airtable.pending_table.records["recFixtureHR136"]["fields"]["Summary"] = "Trimmed."
+    ok = _save(client, {"state": "MT"}, loaded=loaded)  # not touching the summary: fine
+    assert ok.status_code == 200 and airtable.writes == [("recFixtureHR136", {"State": "MT"})]
+    resp = _save(client, {"summary": "My rewrite."}, loaded=loaded)  # touching it: refused
+    assert resp.status_code == 409 and "Summary changed since you opened it" in resp.get_json()["message"]
+    assert airtable.pending_table.records["recFixtureHR136"]["fields"]["Summary"] == "Trimmed."
+
+
+@pytest.mark.parametrize("status", ["Approved", "Rejected"])
+def test_only_rows_waiting_for_review_can_be_edited(client, airtable, status):  # noqa: F811
+    _setup(client)
+    loaded = _loaded(client)
+    airtable.pending_table.records["recFixtureHR136"]["fields"]["Review Status"] = status
+    resp = _save(client, {"state": "MT"}, loaded=loaded)
+    assert resp.status_code == 409 and f"now says {status}" in resp.get_json()["message"]
+    assert airtable.writes == []
+
+
+def test_a_set_aside_document_cant_be_edited(client, airtable, monkeypatch):  # noqa: F811
+    from review import flags
+
+    monkeypatch.setattr(flags, "notify_slack", lambda text: None)
+    _setup(client)
+    loaded = _loaded(client)
+    client.post(f"/api/review/items/{HR136}/flag", json={"reason": "notmmip"}, headers=H)
+    resp = _save(client, {"state": "MT"}, loaded=loaded)
+    assert resp.status_code == 409 and "flagged as not belonging" in resp.get_json()["message"]
+
+
+def test_links_with_spaces_or_newlines_are_refused(client, airtable):  # noqa: F811
+    _setup(client)
+    for bad in ("https://example.org/a b", "https://example.org/a\nb", "https://exämple.org/x"):
+        assert _save(client, {"link": bad}).status_code == 400
+    assert airtable.writes == []
+
+
+def test_parse_categories_reads_old_stringified_lists():
+    from review.details import parse_categories
+
+    assert parse_categories(["['Taskforce', 'Data Collection']", "MMIP Relatives", "Categories", ""]) == ["Taskforce", "Data Collection", "MMIP Relatives"]
+    assert parse_categories(['["[\'US Law Enforcement\'"']) == ["US Law Enforcement"]

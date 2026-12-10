@@ -1,10 +1,19 @@
 """A document's details beyond the six answers (G2): State, Name, Categories, Summary and the
 source link, edited on the bill screen and written straight to the Pending row.
 
-Every save backs the row up first, writes only the fields that changed, and keeps the before
-and after in ``detail_edits``. The nightly closing step re-reads the row and keeps these
-edits; a field edited after the vote marks the row "changed since the snapshot", which the
-nightly job treats as a reviewer edit (intended).
+The client sends what it loaded and what it wants. Only fields the person changed are written,
+and only while the row still has the value they loaded (otherwise a 409, so a summary the
+nightly close-out trimmed, or a name fixed in Airtable, is never written back). Every save
+backs the row up first and keeps the before and after in ``detail_edits``. Only rows still
+waiting for review (Pending Review) can be edited.
+
+How the nightly close-out treats these edits (eval session, e0dee4c):
+- Summary: it re-reads the row at apply time and drops contradicted sentences from the
+  current summary, so a reviewer's rewrite is kept.
+- Name, State, Categories: it never writes them.
+- Source link: answers given against the old document no longer fit, so the close-out holds
+  the row as "source_changed" when ``detail_edits`` has a link edit for it, or when the link
+  moved since prepare-settled. The holding list (G4) shows it.
 
 Test bills (fixture mode) never touch Airtable: their edits live in ``detail_edits`` only.
 """
@@ -14,6 +23,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 from typing import Any
 
 from review import config, waves
@@ -44,6 +54,22 @@ def _client():
     from airtable_client import AirtableClient
 
     return AirtableClient()
+
+
+def parse_categories(raw: Any) -> list[str]:
+    """The real categories in a row's Categories, in list order. Old writes stored whole lists
+    as one choice ("['Taskforce', 'Data Collection']"); those count as the names inside."""
+    found: set[str] = set()
+    for entry in raw or []:
+        if not isinstance(entry, str):
+            continue
+        if entry in CATEGORIES:
+            found.add(entry)
+            continue
+        for name in CATEGORIES:
+            if f"'{name}'" in entry or f'"{name}"' in entry or entry.strip("[]'\" ") == name:
+                found.add(name)
+    return [c for c in CATEGORIES if c in found]
 
 
 def _record_id(item_id: str) -> str:
@@ -87,14 +113,15 @@ def _view(record_id: str, fields: dict[str, Any]) -> dict[str, Any]:
     with connect() as conn:
         last = row(conn, "SELECT person_name, created_at FROM detail_edits WHERE record_id = ? ORDER BY id DESC", (record_id,))
     cats = [c for c in (fields.get("Categories") or []) if isinstance(c, str)]
+    real = parse_categories(cats)
     return {
         "recordId": record_id,
         "state": state,
         "stateText": "National" if state in ("National", "US", "") else f"{state} · {states.get(state, state)}",
         "name": str(fields.get("Name") or fields.get("Title") or "").strip(),
-        "categories": [c for c in cats if c in CATEGORIES],
-        # Junk choices on the row (stringified lists) are shown so nobody wonders where they went;
-        # saving the categories drops them.
+        "categories": real,
+        # Entries that aren't one of the six as written (stringified lists). Their names are
+        # already in "categories"; changing the categories rewrites them as plain names.
         "otherCategories": [c for c in cats if c not in CATEGORIES],
         "summary": str(fields.get("Summary") or "").strip(),
         "link": str(fields.get("Bill Overview (Link)") or "").strip(),
@@ -123,43 +150,68 @@ def get(me: Person, item_id: str) -> dict[str, Any]:
 # --- saving ----------------------------------------------------------------------------
 
 
-def validate(body: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
-    """The fields to write: only those that changed, each checked. Raises with the first problem."""
-    out: dict[str, Any] = {}
-    if "state" in body:
-        state = str(body.get("state") or "").strip()
+_KEYS = {"state": "State", "name": "Name", "categories": "Categories", "summary": "Summary", "link": "Bill Overview (Link)"}
+_LABEL = {"State": "State", "Name": "Name", "Categories": "Categories", "Summary": "Summary", "Bill Overview (Link)": "The source link"}
+
+
+def _norm(field: str, value: Any) -> Any:
+    """A field's value as the card shows it, for comparing loaded, wanted and current."""
+    if field == "Categories":
+        return parse_categories(value if isinstance(value, list) else [])
+    if field == "Name":
+        return " ".join(str(value or "").split())
+    return str(value or "").strip()
+
+
+def _check(field: str, value: Any, current: dict[str, Any]) -> Any:
+    """The value to write for one field, checked. Raises with the problem."""
+    if field == "State":
         allowed = set(_states()) | ({"US"} if current.get("State") == "US" else set())
-        if state not in allowed:
+        if value not in allowed:
             raise ReviewError("bad_state", "Pick a state, or National.")
-        if state != (current.get("State") or ""):
-            out["State"] = state
-    if "name" in body:
-        name = " ".join(str(body.get("name") or "").split())
-        if not name:
+        return value
+    if field == "Name":
+        if not value:
             raise ReviewError("bad_name", "The name can’t be empty.")
-        if len(name) > 1000:
+        if len(value) > 1000:
             raise ReviewError("bad_name", "The name is too long.")
-        if name != str(current.get("Name") or "").strip():
-            out["Name"] = name
-    if "categories" in body:
-        cats = body.get("categories")
-        if not isinstance(cats, list) or any(c not in CATEGORIES for c in cats):
+        return value
+    if field == "Categories":
+        if not isinstance(value, list) or any(c not in CATEGORIES for c in value):
             raise ReviewError("bad_categories", "Pick categories from the list.")
-        picked = [c for c in CATEGORIES if c in cats]
-        if picked != list(current.get("Categories") or []):
-            out["Categories"] = picked
-    if "summary" in body:
-        summary = str(body.get("summary") or "").strip()
-        if len(summary) > 20000:
+        return [c for c in CATEGORIES if c in value]
+    if field == "Summary":
+        if len(value) > 20000:
             raise ReviewError("bad_summary", "The summary is too long.")
-        if summary != str(current.get("Summary") or "").strip():
-            out["Summary"] = summary
-    if "link" in body:
-        link = str(body.get("link") or "").strip()
-        if not (link.startswith("http://") or link.startswith("https://")) or " " in link or len(link) < 12:
-            raise ReviewError("bad_link", "The link has to start with http:// or https://.")
-        if link != str(current.get("Bill Overview (Link)") or "").strip():
-            out["Bill Overview (Link)"] = link
+        return value
+    link = value
+    if not re.fullmatch(r"https?://[!-~]{4,2000}", link):
+        raise ReviewError("bad_link", "The link has to start with http:// or https://.")
+    return link
+
+
+def validate(body: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    """The fields to write: only those the person changed from what they loaded, each checked,
+    and each only while the row still has the loaded value (409 otherwise)."""
+    loaded = body.get("loaded")
+    value = body.get("value")
+    if not isinstance(loaded, dict) or not isinstance(value, dict):
+        raise ReviewError("bad_request", "Reload the page and try again.")
+    if "categories" in value and not isinstance(value.get("categories"), list):
+        raise ReviewError("bad_categories", "Pick categories from the list.")
+    out: dict[str, Any] = {}
+    for key, field in _KEYS.items():
+        if key not in value:
+            continue
+        want = _norm(field, value[key]) if field != "Categories" else [c for c in CATEGORIES if c in value[key]]
+        if field == "Categories" and any(c not in CATEGORIES for c in value[key]):
+            raise ReviewError("bad_categories", "Pick categories from the list.")
+        was = _norm(field, loaded.get(key)) if field != "Categories" else [c for c in CATEGORIES if c in (loaded.get(key) or [])]
+        if want == was:
+            continue
+        if _norm(field, current.get(field)) != was:
+            raise ReviewError("changed", f"{_LABEL[field]} changed since you opened it. Reload to see the new value.", 409)
+        out[field] = _check(field, want, current)
     return out
 
 
@@ -177,6 +229,8 @@ def save(me: Person, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
     items = [it for it in waves.all_items(include_set_aside=True) if it["recordId"] == record_id]
     if not items:
         raise ReviewError("not_found", "That document isn’t in a wave any more.", 404)
+    if record_id in waves.set_aside_records():
+        raise ReviewError("set_aside", "It’s flagged as not belonging, so it can’t be edited until a rule manager decides.", 409)
     for it in items:
         held = lock_state(it["itemId"], me)["lockedBy"]
         if held:
@@ -193,6 +247,9 @@ def save(me: Person, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
             logger.exception("review details: couldn't read %s", record_id)
             raise ReviewError("airtable", AIRTABLE_DOWN, 502) from exc
         current = record.get("fields") or {}
+        status = current.get("Review Status")
+        if status != "Pending Review":
+            raise ReviewError("not_pending", f"Its Pending row now says {status or 'nothing'}, so it can’t be edited here.", 409)
         changes = validate(body, current)
         if changes:
             try:

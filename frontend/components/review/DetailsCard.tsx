@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import { reviewApi, type Details } from "@/lib/review/api";
+import { reviewApi, ReviewApiError, type Details } from "@/lib/review/api";
 
 /** A document's details beyond the six answers (G2): State, Name, Categories, Summary and the
  * source link. Read-only until Edit; saves straight to the Pending row. Follows the Details
@@ -51,6 +51,7 @@ export function DetailsCard({
   const [error, setError] = useState<string | null>(null);
   const [linkBad, setLinkBad] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
+  const [linkChanged, setLinkChanged] = useState(false);
 
   const fill = useCallback((x: Details) => setForm({ state: x.state, name: x.name, categories: x.categories, summary: x.summary, link: x.link }), []);
 
@@ -78,17 +79,34 @@ export function DetailsCard({
     setSaving(true);
     setError(null);
     setLinkBad(false);
+    const loaded = { state: d.state, name: d.name, categories: d.categories, summary: d.summary, link: d.link };
     try {
-      const x = await reviewApi.saveDetails(itemId, form);
+      const x = await reviewApi.saveDetails(itemId, { loaded, value: form });
       setD(x);
       fill(x);
       setEditing(false);
       setJustSaved(true);
+      setLinkChanged(!!x.changed?.includes("Bill Overview (Link)"));
       onSaved?.(x);
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Something went wrong.";
       if (msg === LINK_BAD) setLinkBad(true);
       else setError(msg);
+      // Someone changed the row underneath: load it again, keeping only what you changed.
+      if (e instanceof ReviewApiError && e.code === "changed") {
+        const fresh = await reviewApi.details(itemId).catch(() => null);
+        if (fresh) {
+          const mine = (k: keyof typeof form) => JSON.stringify(form[k]) !== JSON.stringify(loaded[k]);
+          setD(fresh);
+          setForm({
+            state: mine("state") ? form.state : fresh.state,
+            name: mine("name") ? form.name : fresh.name,
+            categories: mine("categories") ? form.categories : fresh.categories,
+            summary: mine("summary") ? form.summary : fresh.summary,
+            link: mine("link") ? form.link : fresh.link,
+          });
+        }
+      }
     } finally {
       setSaving(false);
     }
@@ -131,7 +149,10 @@ export function DetailsCard({
           </dl>
           {justSaved && d.lastEdit ? (
             <span role="status" className="text-body-sm font-semibold text-review-mint">
-              Saved to Pending {savedWhen(d.lastEdit.at)}, by {d.lastEdit.by === meShort ? "you" : d.lastEdit.by}. Tonight’s run keeps your edits.
+              Saved to Pending {savedWhen(d.lastEdit.at)}, by {d.lastEdit.by === meShort ? "you" : d.lastEdit.by}.{" "}
+              {linkChanged
+                ? "The answers came from the old link, so tonight’s run holds this document for a person."
+                : "Tonight’s run keeps your edits."}
             </span>
           ) : null}
         </>
@@ -172,7 +193,7 @@ export function DetailsCard({
               })}
             </div>
             {d.otherCategories.length ? (
-              <p className="m-0 text-body-sm leading-[22px] text-muted">Saving drops the row’s stray entries ({d.otherCategories.length}), which aren’t real categories.</p>
+              <p className="m-0 text-body-sm leading-[22px] text-muted">Changing the categories also rewrites {d.otherCategories.length} old {d.otherCategories.length === 1 ? "entry" : "entries"} as plain names.</p>
             ) : null}
           </div>
           <label className={fieldLabel}>

@@ -218,6 +218,8 @@ export type Details = {
   changed?: string[];
 };
 
+export type DetailsForm = { state: string; name: string; categories: string[]; summary: string; link: string };
+
 export type FlagReason = "notmmip" | "dup" | "notpolicy";
 
 /** A document flagged as not belonging, as the person who has it open sees it. */
@@ -368,7 +370,8 @@ export const reviewApi = {
     call<Flag>(`/items/${enc(itemId)}/flag`, { method: "POST", body }),
   flags: () => call<FlagQueue>("/flags"),
   details: (itemId: string) => call<Details>(`/items/${enc(itemId)}/details`),
-  saveDetails: (itemId: string, body: { state: string; name: string; categories: string[]; summary: string; link: string }) =>
+  /** loaded: the values the card opened with; only fields you changed are written, and only while the row still has them. */
+  saveDetails: (itemId: string, body: { loaded: DetailsForm; value: DetailsForm }) =>
     call<Details>(`/items/${enc(itemId)}/details`, { method: "POST", body }),
   decideFlag: (id: number, decision: "approve" | "decline") => call<Flag>(`/flags/${id}/decide`, { method: "POST", body: { decision } }),
   undoFlag: (id: number) => call<Flag>(`/flags/${id}/undo`, { method: "POST" }),
