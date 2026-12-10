@@ -744,21 +744,21 @@ def cmd_prepare_settled(args) -> int:
 
 def cmd_texts(args) -> int:
     """Fill texts/<record>.json without fetching anything: copy the text an earlier run saved
-    for the same record or URL (EXPLAIN_TEXT_RUNS, comma-separated run names), else use the
+    for the same URL (EXPLAIN_TEXT_RUNS, comma-separated run names), else use the
     document text cache with no related context. Records with neither are listed."""
     from document_text_store import get_document_text_store
 
     rd = run_dir(args)
     (rd / "texts").mkdir(exist_ok=True)
     items = json.loads((rd / "items.json").read_text())
-    by_id: dict[str, Path] = {}
+    by_id: dict[tuple[str, str], Path] = {}  # (record, link): a fixed source link never reuses the old text
     by_url: dict[str, Path] = {}
     for name in [n.strip() for n in os.getenv("EXPLAIN_TEXT_RUNS", "").split(",") if n.strip()]:
         src = Path(name) if name.startswith("/") else Path(args.out) / f"run-{name}"  # a run name, or a run directory
         for item in json.loads((src / "items.json").read_text()) if (src / "items.json").exists() else []:
             p = src / "texts" / f"{item['record_id']}.json"
             if p.exists():
-                by_id.setdefault(item["record_id"], p)
+                by_id.setdefault((item["record_id"], _norm_url(item.get("url") or "")), p)
                 by_url.setdefault(_norm_url(item.get("url") or ""), p)
     store = get_document_text_store()
     copied = cached = missing = 0
@@ -766,7 +766,8 @@ def cmd_texts(args) -> int:
         out = rd / "texts" / f"{item['record_id']}.json"
         if out.exists():
             continue
-        p = by_id.get(item["record_id"]) or by_url.get(_norm_url(item.get("url") or ""))
+        url = _norm_url(item.get("url") or "")
+        p = by_id.get((item["record_id"], url)) or by_url.get(url)
         if p:
             out.write_text(p.read_text())
             copied += 1

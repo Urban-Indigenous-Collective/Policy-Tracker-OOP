@@ -276,3 +276,32 @@ def set_aside_records(db_path: str) -> set[str]:
         return set()
     finally:
         conn.close()
+
+
+SOURCE_LINK_FIELD = "Bill Overview (Link)"
+
+
+def source_changed_records(db_path: str) -> set[str]:
+    """Record ids whose source link a reviewer changed in the portal (G2, detail_edits,
+    read-only). Their answers came from the old document, so the nightly close-out holds them
+    for a fresh vote. Empty when the DB or table doesn't exist yet."""
+    import sqlite3
+
+    if not db_path or not Path(db_path).exists():
+        return set()
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        out = set()
+        for rid, after in conn.execute("SELECT record_id, after FROM detail_edits"):
+            try:
+                if SOURCE_LINK_FIELD in (json.loads(after or "{}") or {}):
+                    out.add(rid)
+            except (json.JSONDecodeError, TypeError):
+                continue
+        return out
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise
+        return set()
+    finally:
+        conn.close()

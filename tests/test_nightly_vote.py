@@ -2,6 +2,7 @@
 
 import json
 import sys
+from types import SimpleNamespace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -341,3 +342,50 @@ def test_close_holds_a_row_set_aside_after_prepare_settled(tmp_path, monkeypatch
     client, out, _ = _close_run(tmp_path / "run_b", monkeypatch, "ok", _flagged_row("recDone", _TWO)["fields"])
     client.pending_table.update.assert_not_called()
     assert out["held"][0]["kind"] == "set_aside" and not out["approved"]
+
+
+def test_close_holds_a_row_whose_source_link_changed(tmp_path, monkeypatch):
+    import sqlite3
+
+    db = tmp_path / "review.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE detail_edits (id INTEGER PRIMARY KEY, record_id TEXT, before TEXT, after TEXT, created_at TEXT)")
+    c.execute("INSERT INTO detail_edits (record_id, before, after, created_at) VALUES ('recDone', '{}', ?, '2026-12-09')",
+              (json.dumps({"Bill Overview (Link)": "https://x.gov/b"}),))
+    c.execute("INSERT INTO detail_edits (record_id, before, after, created_at) VALUES ('recOther', '{}', ?, '2026-12-09')",
+              (json.dumps({"Name": "A better name"}),))
+    c.commit()
+    c.close()
+    import nightly_state as ns
+
+    assert ns.source_changed_records(str(db)) == {"recDone"}
+    monkeypatch.setenv("NIGHTLY_REVIEW_DB", str(db))
+    client, out, _ = _close_run(tmp_path / "run_a", monkeypatch, "ok", _flagged_row("recDone", _TWO)["fields"])
+    client.pending_table.update.assert_not_called()
+    assert out["held"][0]["kind"] == "source_changed"
+
+
+def test_close_holds_a_row_whose_link_changed_after_prepare_settled(tmp_path, monkeypatch):
+    monkeypatch.delenv("NIGHTLY_REVIEW_DB", raising=False)
+    moved = _flagged_row("recDone", _TWO, **{"Bill Overview (Link)": "https://x.gov/b"})["fields"]
+    client, out, _ = _close_run(tmp_path, monkeypatch, "ok", moved)
+    client.pending_table.update.assert_not_called()
+    assert out["held"][0]["kind"] == "source_changed"
+
+
+def test_texts_never_reuse_an_old_documents_text_after_a_link_fix(tmp_path, monkeypatch):
+    out = tmp_path / "eval"
+    old = out / "run-old"
+    (old / "texts").mkdir(parents=True)
+    (old / "items.json").write_text(json.dumps([{"record_id": "recA", "url": "https://x.gov/wrong"}]))
+    (old / "texts" / "recA.json").write_text(json.dumps({"primary": "OLD DOCUMENT"}))
+    new = out / "run-new"
+    new.mkdir()
+    (new / "items.json").write_text(json.dumps([{"record_id": "recA", "url": "https://x.gov/right"}]))
+    monkeypatch.setenv("EXPLAIN_TEXT_RUNS", "old")
+    monkeypatch.setattr("document_text_store.get_document_text_store", lambda: None)
+    overnight_eval.cmd_texts(SimpleNamespace(out=str(out), run_date="new"))
+    assert not (new / "texts" / "recA.json").exists()
+    (new / "items.json").write_text(json.dumps([{"record_id": "recA", "url": "https://x.gov/wrong"}]))
+    overnight_eval.cmd_texts(SimpleNamespace(out=str(out), run_date="new"))
+    assert "OLD DOCUMENT" in (new / "texts" / "recA.json").read_text()
