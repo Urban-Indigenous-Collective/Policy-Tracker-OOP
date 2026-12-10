@@ -142,3 +142,45 @@ def test_held_explanations_carry_what_the_checks_found():
     d = close_review_loop.explanation_details(item, row)
     assert d["mechanisms"]["flagged"] and d["mechanisms"]["problems"] == ["quote not found in the text: 'x'"]
     assert d["gender_inclusive"]["problems"] == [] and not d["gender_inclusive"]["flagged"]
+
+
+def _req(rid, action, rec="recA", **kw):
+    return {"id": rid, "at": "2026-12-10T01:00:00+00:00", "by": "a@x", "action": action, "record_id": rec, "note": "", **kw}
+
+
+def test_a_cancel_takes_back_a_request_before_the_night_applies_it():
+    state = ns.load_state(Path("/nonexistent"))
+    reqs = [_req("r1", "review_now"), _req("c1", "cancel", cancels="r1"), _req("r2", "try_again", rec="recB")]
+    tonight, applied = ns.apply_requests(state, reqs, today=date(2026, 12, 10))
+    assert tonight["review_now"] == [] and {"r1", "c1", "r2"} <= set(tonight["requests_done"])
+    assert [r["id"] for r in applied] == ["c1", "r2"] and applied[0]["took_back"]
+    # the job's final step re-applies only the applied list to the saved state
+    saved, _ = ns.apply_requests(state, applied, today=date(2026, 12, 10))
+    assert "r1" in saved["requests_done"]
+    again, applied2 = ns.apply_requests(saved, reqs, today=date(2026, 12, 11))
+    assert again["review_now"] == [] and applied2 == []
+
+
+def test_a_cancel_after_the_night_took_its_target_does_nothing():
+    state, _ = ns.apply_requests(ns.load_state(Path("/nonexistent")), [_req("r1", "review_now")], today=date(2026, 12, 10))
+    later, applied = ns.apply_requests(state, [_req("r1", "review_now"), _req("c1", "cancel", cancels="r1")], today=date(2026, 12, 11))
+    assert later["review_now"] == ["recA"] and applied[0]["took_back"] is False and "c1" in later["requests_done"]
+
+
+def test_a_cancel_must_name_the_same_record():
+    reqs = [_req("r1", "review_now"), _req("c1", "cancel", rec="recB", cancels="r1")]
+    state, applied = ns.apply_requests(ns.load_state(Path("/nonexistent")), reqs, today=date(2026, 12, 10))
+    assert state["review_now"] == ["recA"] and applied[1]["took_back"] is False
+
+
+def test_append_request_writes_cancels_and_read_keeps_them(tmp_path):
+    p = tmp_path / "r.jsonl"
+    first = ns.append_request("try_again", "recA", by="a@x", path=p)
+    undo = ns.append_request("cancel", "recA", by="a@x", cancels=first["id"], path=p)
+    assert [r["id"] for r in ns.read_requests(p)] == [first["id"], undo["id"]] and undo["cancels"] == first["id"]
+    for bad in (dict(action="cancel"), dict(action="review_now", cancels=first["id"])):
+        try:
+            ns.append_request(bad.pop("action"), "recA", by="a@x", path=p, **bad)
+            raise AssertionError("accepted")
+        except ValueError:
+            pass

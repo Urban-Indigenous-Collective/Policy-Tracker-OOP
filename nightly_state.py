@@ -19,11 +19,14 @@ fourth; only the nightly job (``deploy/nightly_vote.sh``) writes the others.
 ``nightly_vote_requests.jsonl``: append-only, one JSON object per line, written by the portal::
 
     {"id": "<uuid>", "at": "<ISO time>", "by": "<reviewer email>",
-     "action": "review_now" | "try_again", "record_id": "rec…", "note": "…"}
+     "action": "review_now" | "try_again" | "cancel", "record_id": "rec…", "note": "…",
+     "cancels": "<request id>"}          # cancel only
 
     review_now  pull a document off the holding list (or any waiting one) into the next wave,
                 with all six answers up for a full review
     try_again   clear a parked document's failure count so the next night votes it again
+    cancel      take back an earlier request (``cancels``, same record) before a night applies
+                it; once a night has applied the target, a cancel does nothing
 
     The job applies each request once (by ``id``) at the start of the next night and never edits
     the file. Use ``append_request`` to write one.
@@ -47,7 +50,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-ACTIONS = ("review_now", "try_again")
+ACTIONS = ("review_now", "try_again", "cancel")
 MAX_FAILURES = 3
 REQUESTS_KEEP_DAYS = 60
 
@@ -106,13 +109,17 @@ def save_state(state: dict[str, Any], path: Path | None = None) -> None:
 _REC = re.compile(r"^rec[A-Za-z0-9]+$")
 
 
-def append_request(action: str, record_id: str, *, by: str, note: str = "", path: Path | None = None) -> dict[str, Any]:
+def append_request(action: str, record_id: str, *, by: str, note: str = "", cancels: str = "", path: Path | None = None) -> dict[str, Any]:
     """Queue a request for the next nightly run. Returns what was written."""
     if action not in ACTIONS:
         raise ValueError(f"unknown action {action!r}")
     if not _REC.match(record_id or ""):
         raise ValueError(f"not a record id: {record_id!r}")
+    if (action == "cancel") != bool(cancels):
+        raise ValueError("a cancel names the request it cancels (cancels=), and only a cancel does")
     req = {"id": str(uuid.uuid4()), "at": _now(), "by": by, "action": action, "record_id": record_id, "note": note}
+    if cancels:
+        req["cancels"] = cancels
     path = path or requests_path()
     with open(path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(req) + "\n")
@@ -130,18 +137,42 @@ def read_requests(path: Path | None = None) -> list[dict[str, Any]]:
         except json.JSONDecodeError:
             continue
         if r.get("action") in ACTIONS and _REC.match(str(r.get("record_id") or "")) and r.get("id"):
+            if r["action"] == "cancel" and not r.get("cancels"):
+                continue
             out.append(r)
     return out
 
 
 def apply_requests(state: dict[str, Any], requests: list[dict[str, Any]], *, today: date | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """(new state, the requests applied). Each request id is applied once."""
+    """(new state, the requests applied, cancels included). Each request id is applied once.
+    A cancel whose target hasn't been applied yet marks both done, so the target never runs;
+    it must name the same record as its target."""
     state = json.loads(json.dumps(state))
     today = today or datetime.now(timezone.utc).date()
     done = state.setdefault("requests_done", {})
+    by_id = {r["id"]: r for r in requests}
+    cancelled: set[str] = set()
+    for r in requests:
+        if r["action"] != "cancel" or r["id"] in done:
+            continue
+        target = by_id.get(r.get("cancels") or "")
+        if target is not None and target["action"] != "cancel" and target["record_id"] == r["record_id"] and target["id"] not in done:
+            cancelled.add(target["id"])
     applied = []
     for r in requests:
         if r["id"] in done:
+            continue
+        if r["id"] in cancelled:
+            done[r["id"]] = today.isoformat()
+            continue
+        if r["action"] == "cancel":
+            # ``took_back`` travels with the applied list, so the job's final step (which
+            # re-applies only that list) also marks the target done and it never runs later.
+            took_back = r["cancels"] in cancelled or bool(r.get("took_back"))
+            if took_back:
+                done[r["cancels"]] = today.isoformat()
+            done[r["id"]] = today.isoformat()
+            applied.append({**r, "took_back": took_back})
             continue
         rid = r["record_id"]
         if r["action"] == "try_again":
