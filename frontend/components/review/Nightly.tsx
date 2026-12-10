@@ -8,7 +8,7 @@ import { useReviewSession } from "@/components/review/ReviewSession";
 import { WaterSection } from "@/components/review/ReviewWater";
 import { Label, TierPill } from "@/components/review/ui";
 import { reviewWater } from "@/lib/design/tokens";
-import { reviewApi, type NightlyExplanation, type NightlyNote, type NightlyParked, type NightlyView, type Tier } from "@/lib/review/api";
+import { reviewApi, type Holding, type HoldingRow, type NightlyExplanation, type NightlyNote, type NightlyParked, type NightlyView, type Tier } from "@/lib/review/api";
 
 /** Nightly → "Last night" (G3; G4 and G9 add the holding list and the 95% bar). Follows
  * designs/GapsNightly.dc.html: a summary first, then one card per document that needs a person,
@@ -268,6 +268,125 @@ function ParkedCard({ p, isManager, meShort, onChanged }: { p: NightlyParked; is
   );
 }
 
+// The mock's column order and short names.
+const HOLD_COLS: [string, string][] = [
+  ["centering_indigenous_voices", "CENTERING"],
+  ["survivor_relative_input", "SURVIVORS"],
+  ["indigenous_representation", "REPR."],
+  ["prevention_efforts", "PREVENTION"],
+  ["mechanisms", "MECHANISMS"],
+  ["gender_inclusive", "GENDER"],
+];
+const HOLD_GRID = "grid-cols-[minmax(0,1fr)_150px] lg:grid-cols-[minmax(0,1fr)_repeat(6,112px)_84px_170px]";
+const TYPE_LABEL: Record<string, string> = { bill: "Bill", resolution: "Resolution", press_release: "Press release", other: "Other" };
+const FIRST_ROWS = 10;
+
+function HoldingRowView({ r, onChanged }: { r: HoldingRow; onChanged: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const act = async (undo: boolean) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await (undo ? reviewApi.reviewNowUndo(r.recordId) : reviewApi.reviewNow(r.recordId));
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const days = r.waitedDays === null ? "—" : `${r.waitedDays} ${r.waitedDays === 1 ? "day" : "days"}`;
+  return (
+    <div className="border-b border-[rgb(255_255_255/0.06)] px-5 py-[22px] lg:px-7">
+      <div className={`grid ${HOLD_GRID} items-center gap-3`}>
+        <span className="flex min-w-0 flex-col gap-1">
+          {r.link ? (
+            <a href={r.link} target="_blank" rel="noreferrer" title={r.title} className="truncate font-mono text-[15px] font-semibold tracking-[0.15em] text-foreground no-underline hover:text-accent">
+              {r.billId || r.title}
+            </a>
+          ) : (
+            <span className="truncate font-mono text-[15px] font-semibold tracking-[0.15em]">{r.billId || r.title}</span>
+          )}
+          <span className="text-[13px] font-semibold text-muted">
+            {r.state} · {TYPE_LABEL[r.type] ?? r.type}
+            <span className="lg:hidden"> · waited {days}</span>
+          </span>
+        </span>
+        {HOLD_COLS.map(([q]) => (
+          <span key={q} className="hidden lg:block">
+            {r.answers[q] ? <TierPill tier={r.answers[q] as Tier} size="sheet" /> : <span className="text-muted">—</span>}
+          </span>
+        ))}
+        <span className="hidden text-[length:var(--text-body-md)] text-muted lg:block">{days}</span>
+        <span className="flex items-center justify-end gap-2.5">
+          {r.flagged ? (
+            <span className="text-[13px] font-semibold text-review-yellow">Flagged</span>
+          ) : r.asked ? (
+            <>
+              <span className="text-[13px] font-semibold text-review-mint">In tonight’s wave</span>
+              <button type="button" onClick={() => void act(true)} aria-disabled={busy} className="uic-review-chip !min-h-[30px] !px-3 !text-label-xs">
+                Undo
+              </button>
+            </>
+          ) : (
+            <button type="button" onClick={() => void act(false)} aria-disabled={busy} className="uic-review-chip !min-h-[34px] !px-4 !text-body-sm">
+              Review now
+            </button>
+          )}
+        </span>
+      </div>
+      {error ? (
+        <p role="alert" className="m-0 mt-2 text-body-sm font-semibold text-review-yellow">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function HoldingList({ holding, onChanged }: { holding: Holding; onChanged: () => Promise<void> }) {
+  const [all, setAll] = useState(false);
+  const rows = all ? holding.rows : holding.rows.slice(0, FIRST_ROWS);
+  const more = holding.rows.length - rows.length;
+  return (
+    <section id="holding" aria-label="Waiting to publish on their own" className="flex scroll-mt-10 flex-col gap-7">
+      <Label>WAITING TO PUBLISH ON THEIR OWN · {holding.total}</Label>
+      {holding.error ? <p className={BODY}>{holding.error}</p> : null}
+      {holding.rows.length ? (
+        <div className="uic-review-card overflow-clip">
+          <div className={`grid ${HOLD_GRID} gap-3 border-b border-review-divider px-5 py-4 text-[length:var(--text-review-label-mobile)] font-bold tracking-label text-muted lg:px-7`}>
+            <span>DOCUMENT</span>
+            {HOLD_COLS.map(([q, label]) => (
+              <span key={q} className="hidden lg:block">
+                {label}
+              </span>
+            ))}
+            <span className="hidden lg:block">WAITED</span>
+            <span className="sr-only">Action</span>
+          </div>
+          {rows.map((r) => (
+            <HoldingRowView key={r.recordId} r={r} onChanged={onChanged} />
+          ))}
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-5 lg:px-7">
+            <span className="text-[length:var(--text-body-md)] text-muted">
+              {more > 0 ? `${more} more waiting. ` : ""}“Review now” puts a document in tonight’s wave as a full review.
+            </span>
+            {more > 0 || all ? (
+              <button type="button" onClick={() => setAll((v) => !v)} aria-expanded={all} className={CHIP}>
+                {all ? "Show fewer" : `Show all ${holding.rows.length}`}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : !holding.error ? (
+        <p className={BODY}>Nothing is waiting. Documents every version agreed on show up here until agreed answers prove 95% right.</p>
+      ) : null}
+    </section>
+  );
+}
+
 function noteText(n: NightlyNote): string {
   const who = n.billId || n.title || "A document";
   switch (n.kind) {
@@ -285,15 +404,20 @@ function noteText(n: NightlyNote): string {
 export function Nightly() {
   const { waterOn, me } = useReviewSession();
   const [view, setView] = useState<NightlyView | null>(null);
+  const [holding, setHolding] = useState<Holding | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const loadHolding = useCallback(async () => {
+    setHolding(await reviewApi.holding().catch(() => ({ rows: [], total: 0, error: "Couldn’t load the holding list." })));
+  }, []);
   const load = useCallback(async () => {
     try {
       setView(await reviewApi.nightly());
+      void loadHolding();
       setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t load last night’s run.");
     }
-  }, []);
+  }, [loadHolding]);
   useEffect(() => {
     // Loading last night's results on mount is the point of this effect.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -323,11 +447,11 @@ export function Nightly() {
               <span className="font-mono text-[44px] font-bold leading-[52px] text-review-yellow">{view.needsCount}</span>
               <span className="text-[15px] leading-[26px] text-foreground-muted">{summary || "Nothing needs a person this morning."}</span>
             </a>
-            <div className={`${CARD} !gap-3.5`}>
+            <a href="#holding" className={`${CARD} !gap-3.5 text-foreground no-underline`}>
               <span className={`${LABEL} text-muted`}>WAITING TO PUBLISH ON THEIR OWN</span>
-              <span className="font-mono text-[44px] font-bold leading-[52px] text-accent">{view.agreedWaiting}</span>
+              <span className="font-mono text-[44px] font-bold leading-[52px] text-accent">{holding ? holding.total : view.agreedWaiting}</span>
               <span className="text-[15px] leading-[26px] text-foreground-muted">Every version agreed. They publish on their own once agreed answers prove 95% right.</span>
-            </div>
+            </a>
           </div>
         ) : null}
         {view ? (
@@ -353,6 +477,7 @@ export function Nightly() {
             ))}
           </section>
         ) : null}
+        {holding ? <HoldingList holding={holding} onChanged={loadHolding} /> : null}
       </main>
     </WaterSection>
   );

@@ -265,6 +265,21 @@ export type NightlyView = {
   houseStyle: string[];
 };
 /** savedPage: last night's text wasn't kept for this row, so quotes were checked against the saved page. */
+/** The holding list (G4): documents every version agreed on, waiting for the 95% bar. */
+export type HoldingRow = {
+  recordId: string;
+  billId: string;
+  title: string;
+  state: string;
+  type: string;
+  answers: Record<string, Tier | "">;
+  waitedDays: number | null;
+  asked: boolean;
+  flagged: boolean;
+  link: string;
+};
+export type Holding = { rows: HoldingRow[]; total: number; questions?: { field: string; label: string }[]; error?: string };
+
 export type NightlyCheck = { problems: Record<string, string[]>; pass: boolean; savedPage?: boolean; approved?: boolean; removedSentences?: string[] };
 
 export type FlagReason = "notmmip" | "dup" | "notpolicy";
@@ -422,6 +437,9 @@ export const reviewApi = {
   nightlyApprove: (recordId: string, explanations: Record<string, string>) =>
     call<NightlyCheck>(`/nightly/${enc(recordId)}/approve`, { method: "POST", body: { explanations } }),
   nightlyTryAgain: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/try-again`, { method: "POST" }),
+  holding: () => call<Holding>("/nightly/holding"),
+  reviewNow: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/review-now`, { method: "POST" }),
+  reviewNowUndo: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/review-now/undo`, { method: "POST" }),
   nightlyTryAgainUndo: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/try-again/undo`, { method: "POST" }),
   details: (itemId: string) => call<Details>(`/items/${enc(itemId)}/details`),
   /** loaded: the values the card opened with; only fields you changed are written, and only while the row still has them. */

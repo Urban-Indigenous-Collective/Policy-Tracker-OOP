@@ -477,6 +477,24 @@ def nightly_try_again(record_id: str):
     return jsonify(nightly.try_again(g.me, record_id))
 
 
+@bp.get("/nightly/holding")
+@signed_in()
+def nightly_holding():
+    return jsonify(nightly.holding(g.me))
+
+
+@bp.post("/nightly/<record_id>/review-now")
+@signed_in()
+def nightly_review_now(record_id: str):
+    return jsonify(nightly.review_now(g.me, record_id))
+
+
+@bp.post("/nightly/<record_id>/review-now/undo")
+@signed_in()
+def nightly_review_now_undo(record_id: str):
+    return jsonify(nightly.undo_review_now(g.me, record_id))
+
+
 @bp.post("/nightly/<record_id>/try-again/undo")
 @signed_in()
 def nightly_try_again_undo(record_id: str):

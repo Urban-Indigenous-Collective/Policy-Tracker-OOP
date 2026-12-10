@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS nightly_actions (
     id INTEGER PRIMARY KEY,
     night TEXT NOT NULL DEFAULT '',
     record_id TEXT NOT NULL,
-    action TEXT NOT NULL CHECK (action IN ('approved', 'try_again')),
+    action TEXT NOT NULL CHECK (action IN ('approved', 'try_again', 'review_now')),
     person_id INTEGER REFERENCES people(id),
     person_name TEXT NOT NULL DEFAULT '',
     detail TEXT NOT NULL DEFAULT '{}',
@@ -248,6 +248,27 @@ def _migrate(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(people)")}
     if "is_owner" not in cols:
         conn.execute("ALTER TABLE people ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 0")
+    # nightly_actions gained 'review_now' (G4): rebuild a table made with the older CHECK.
+    na = conn.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'nightly_actions'").fetchone()
+    if na and "review_now" not in (na[0] or ""):
+        conn.executescript(
+            """
+            ALTER TABLE nightly_actions RENAME TO nightly_actions_old;
+            CREATE TABLE nightly_actions (
+                id INTEGER PRIMARY KEY,
+                night TEXT NOT NULL DEFAULT '',
+                record_id TEXT NOT NULL,
+                action TEXT NOT NULL CHECK (action IN ('approved', 'try_again', 'review_now')),
+                person_id INTEGER REFERENCES people(id),
+                person_name TEXT NOT NULL DEFAULT '',
+                detail TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+            INSERT INTO nightly_actions SELECT * FROM nightly_actions_old;
+            DROP TABLE nightly_actions_old;
+            CREATE INDEX IF NOT EXISTS idx_nightly_actions ON nightly_actions(night, record_id);
+            """
+        )
     job_cols = {r[1] for r in conn.execute("PRAGMA table_info(model_jobs)")}
     if "via" not in job_cols:  # 'claude' while the Mac runner has it
         conn.execute("ALTER TABLE model_jobs ADD COLUMN via TEXT")

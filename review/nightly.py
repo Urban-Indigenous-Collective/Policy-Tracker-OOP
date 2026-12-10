@@ -452,12 +452,16 @@ def try_again(me: Person, record_id: str) -> dict[str, Any]:
 
 
 def undo_try_again(me: Person, record_id: str) -> dict[str, Any]:
-    """Take a "try again" back before a night reads it: a ``cancel`` request (eval session,
+    return _undo(me, record_id, "try_again", "Tonight’s run already took it; its failure count resets.")
+
+
+def _undo(me: Person, record_id: str, action: str, taken_message: str) -> dict[str, Any]:
+    """Take a request back before a night reads it: a ``cancel`` request (eval session,
     893d837). ``request_taken`` (517e299) says when a night has already read it, whether that
     night finished or is still running."""
     with connect() as conn:
         act = conn.execute(
-            "SELECT id, detail FROM nightly_actions WHERE record_id = ? AND action = 'try_again' ORDER BY id DESC", (record_id,)
+            "SELECT id, detail FROM nightly_actions WHERE record_id = ? AND action = ? ORDER BY id DESC", (record_id, action)
         ).fetchone()
     if not act:
         raise ReviewError("not_found", "Nothing to take back.", 404)
@@ -465,8 +469,118 @@ def undo_try_again(me: Person, record_id: str) -> dict[str, Any]:
     if request_id:
         ns = _ns()
         if ns.request_taken(request_id):
-            raise ReviewError("taken", "Tonight’s run already took it; its failure count resets.", 409)
+            raise ReviewError("taken", taken_message, 409)
         ns.append_request("cancel", record_id, by=me.email, cancels=request_id, note="Undo (review portal)")
     with transaction() as conn:
         conn.execute("DELETE FROM nightly_actions WHERE id = ?", (act[0],))
     return {"queued": False}
+
+
+# --- the holding list (G4) --------------------------------------------------------------
+
+
+def _fixture_holding() -> list[dict[str, Any]]:
+    """Test bills standing in for documents every version agreed on."""
+    from review.fixtures import _BILLS
+
+    rows_ = []
+    for rid, answers, found in (
+        ("recFixtureAJR17", ["Yes", "No", "Yes", "No", "Somewhat", "Yes"], "2026-11-28"),
+        ("recFixtureHB251036", ["Somewhat", "No", "No", "Yes", "Yes", "Yes"], "2026-12-01"),
+    ):
+        b = _BILLS[rid]
+        from eval_pipeline import EVAL_FIELDS
+
+        fields = {"Name": b["title"], "Bill Number": b["billId"], "State": b["place"].split(" · ")[0].title(), "Bill Overview (Link)": b["link"], "Discovered On": found}
+        fields.update({col: a for (q, col), a in zip(EVAL_FIELDS.items(), answers)})
+        rows_.append({"id": rid, "fields": fields})
+    return rows_
+
+
+def _agreed_rows(ids: list[str]) -> list[dict[str, Any]]:
+    if _fixture() and not os.getenv("NIGHTLY_VOTE_DIR"):
+        return _fixture_holding()
+    if not ids:
+        return []
+    out: list[dict[str, Any]] = []
+    client = _client()
+    for i in range(0, len(ids), 40):
+        chunk = ids[i:i + 40]
+        formula = "OR(" + ",".join(f"RECORD_ID()='{rid}'" for rid in chunk if _REC.match(rid)) + ")"
+        out.extend(client.pending_table.all(formula=formula))
+    return out
+
+
+_REC = re.compile(r"^rec[A-Za-z0-9]+$")
+
+
+def holding(me: Person) -> dict[str, Any]:
+    """Documents every version agreed on: they wait for the 95% bar and take no wave room."""
+    from eval_pipeline import EVAL_FIELDS, guess_doc_type, normalize_answer
+
+    if _fixture() and not os.getenv("NIGHTLY_VOTE_DIR"):
+        ids = [r["id"] for r in _fixture_holding()]
+        placed: list[str] = []
+    else:
+        state = _ns().load_state()
+        ids, placed = list(state.get("agreed") or []), list(state.get("review_now") or [])
+    try:
+        records = _agreed_rows(ids)
+    except Exception:  # noqa: BLE001
+        logger.exception("review nightly: couldn't read the holding list")
+        return {"rows": [], "total": len(ids), "error": "Couldn’t reach Airtable. Try again in a moment."}
+    asked = {r["record_id"] for r in _queued_requests("review_now")}
+    aside = waves.set_aside_records()
+    today = utc_now().date()
+    out = []
+    for rec in records:
+        f = rec.get("fields") or {}
+        if f.get("Review Status") not in (None, "Pending Review"):
+            continue
+        found = str(f.get("Discovered On") or "")[:10]
+        try:
+            from datetime import date
+
+            waited = (today - date.fromisoformat(found)).days
+        except ValueError:
+            waited = None
+        out.append({
+            "recordId": rec["id"],
+            "billId": str(f.get("Bill Number") or "").strip(),
+            "title": str(f.get("Name") or "").strip(),
+            "state": _state_name(f.get("State")),
+            "type": guess_doc_type(f),
+            "answers": {q: normalize_answer(f.get(col)) or "" for q, col in EVAL_FIELDS.items()},
+            "waitedDays": waited,
+            "asked": rec["id"] in asked or rec["id"] in placed,
+            "flagged": rec["id"] in aside,
+            "link": str(f.get("Bill Overview (Link)") or f.get("Bill Text") or ""),
+        })
+    out.sort(key=lambda r: -(r["waitedDays"] or 0))
+    return {"rows": out, "total": len(out), "questions": [{"field": q, "label": label} for q, label in QUESTIONS]}
+
+
+def review_now(me: Person, record_id: str) -> dict[str, Any]:
+    if _fixture() and not os.getenv("NIGHTLY_VOTE_DIR"):
+        agreed = {r["id"] for r in _fixture_holding()}
+    else:
+        agreed = set(_ns().load_state().get("agreed") or [])
+    if record_id not in agreed:
+        raise ReviewError("not_found", "That document isn’t on the holding list any more.", 404)
+    if record_id in waves.set_aside_records():
+        raise ReviewError("set_aside", "It’s flagged as not belonging, so it waits for a rule manager.", 409)
+    if any(r["record_id"] == record_id for r in _queued_requests("review_now")):
+        return {"queued": True}
+    request_id = ""
+    if not (_fixture() and not os.getenv("NIGHTLY_VOTE_DIR")):
+        request_id = _ns().append_request("review_now", record_id, by=me.email, note="Review now (review portal)")["id"]
+    with transaction() as conn:
+        conn.execute(
+            "INSERT INTO nightly_actions(night, record_id, action, person_id, person_name, detail, created_at) VALUES ('', ?, 'review_now', ?, ?, ?, ?)",
+            (record_id, me.id, short_name(me.name, me.email), json.dumps({"request_id": request_id}), iso()),
+        )
+    return {"queued": True}
+
+
+def undo_review_now(me: Person, record_id: str) -> dict[str, Any]:
+    return _undo(me, record_id, "review_now", "Tonight’s run already took it; it’s in the next wave.")

@@ -245,3 +245,69 @@ def test_undo_is_refused_once_a_running_night_read_the_request(client, live, tmp
     (tmp_path / "nightly" / "nightly_vote_started.json").write_text(json.dumps({"requests_seen": [req["id"]]}))
     resp = client.post("/api/review/nightly/recFixtureS336/try-again/undo", headers=H)
     assert resp.status_code == 409 and "already took it" in resp.get_json()["message"]
+
+
+# --- the holding list (G4) --------------------------------------------------------------
+
+
+def test_the_holding_list_shows_agreed_documents_with_their_answers(client, review_env):  # noqa: F811
+    _setup(client)
+    h = client.get("/api/review/nightly/holding").get_json()
+    assert [r["recordId"] for r in h["rows"]] == ["recFixtureAJR17", "recFixtureHB251036"]  # longest wait first
+    row = h["rows"][0]
+    # The type is the nightly job's own guess_doc_type, whatever it says.
+    assert row["billId"] == "AJR17" and row["type"] == "bill" and row["answers"]["gender_inclusive"] == "Yes"
+    assert row["waitedDays"] > 0 and row["asked"] is False
+    assert [q["label"] for q in h["questions"]][0] == "Representation"
+
+
+def test_review_now_queues_once_and_can_be_taken_back(client, live, tmp_path):  # noqa: F811
+    _setup(client)
+    (tmp_path / "nightly" / "nightly_vote_state.json").write_text(json.dumps({"agreed": [HR]}))
+    assert client.post(f"/api/review/nightly/{HR}/review-now", headers=H).get_json() == {"queued": True}
+    assert client.post(f"/api/review/nightly/{HR}/review-now", headers=H).get_json() == {"queued": True}
+    lines = [json.loads(x) for x in (tmp_path / "nightly" / "nightly_vote_requests.jsonl").read_text().splitlines()]
+    assert [x["action"] for x in lines] == ["review_now"]
+    rows = client.get("/api/review/nightly/holding").get_json()["rows"]
+    assert rows[0]["recordId"] == HR and rows[0]["asked"] is True
+    assert client.post(f"/api/review/nightly/{HR}/review-now/undo", headers=H).get_json() == {"queued": False}
+    lines = [json.loads(x) for x in (tmp_path / "nightly" / "nightly_vote_requests.jsonl").read_text().splitlines()]
+    assert lines[-1]["action"] == "cancel" and lines[-1]["cancels"] == lines[0]["id"]
+    assert client.get("/api/review/nightly/holding").get_json()["rows"][0]["asked"] is False
+
+
+def test_review_now_only_for_documents_on_the_holding_list(client, live, tmp_path):  # noqa: F811
+    _setup(client)
+    (tmp_path / "nightly" / "nightly_vote_state.json").write_text(json.dumps({"agreed": []}))
+    assert client.post(f"/api/review/nightly/{HR}/review-now", headers=H).status_code == 404
+
+
+def test_undo_review_now_is_refused_once_a_night_read_it(client, live, tmp_path):  # noqa: F811
+    _setup(client)
+    (tmp_path / "nightly" / "nightly_vote_state.json").write_text(json.dumps({"agreed": [HR]}))
+    client.post(f"/api/review/nightly/{HR}/review-now", headers=H)
+    req = json.loads((tmp_path / "nightly" / "nightly_vote_requests.jsonl").read_text().splitlines()[0])
+    (tmp_path / "nightly" / "nightly_vote_started.json").write_text(json.dumps({"requests_seen": [req["id"]]}))
+    resp = client.post(f"/api/review/nightly/{HR}/review-now/undo", headers=H)
+    assert resp.status_code == 409 and "next wave" in resp.get_json()["message"]
+
+
+def test_an_older_nightly_actions_table_is_migrated(tmp_path):
+    import sqlite3
+
+    from review import db
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        "CREATE TABLE nightly_actions (id INTEGER PRIMARY KEY, night TEXT NOT NULL DEFAULT '', record_id TEXT NOT NULL, "
+        "action TEXT NOT NULL CHECK (action IN ('approved', 'try_again')), person_id INTEGER, person_name TEXT NOT NULL DEFAULT '', "
+        "detail TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);"
+        "INSERT INTO nightly_actions(record_id, action, created_at) VALUES ('rec1', 'try_again', 'x');"
+    )
+    conn.commit()
+    conn.close()
+    db.init(path)
+    with db.transaction(path) as c:
+        c.execute("INSERT INTO nightly_actions(record_id, action, created_at) VALUES ('rec2', 'review_now', 'y')")
+        assert [r[0] for r in c.execute("SELECT record_id FROM nightly_actions ORDER BY id")] == ["rec1", "rec2"]

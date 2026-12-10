@@ -26,6 +26,12 @@ class FakeTable:
             raise requests.HTTPError("404", response=resp)
         return json.loads(json.dumps(self.records[rid]))
 
+    def all(self, formula=None, **kw):
+        import re
+
+        ids = re.findall(r"RECORD_ID\(\)='(rec\w+)'", formula or "")
+        return [json.loads(json.dumps(self.records[r])) for r in ids if r in self.records]
+
 
 class FakeAirtable:
     """Stands in for AirtableClient: Pending rows by id, every write logged."""
