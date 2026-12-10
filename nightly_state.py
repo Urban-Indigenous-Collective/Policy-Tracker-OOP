@@ -251,3 +251,28 @@ def finish_night(
     }
     results = {"finished_at": _now(), "night": night, "records": [{k: v for k, v in r.items() if k != "needs_check_text"} for r in records], "wave": wave}
     return state, results, log
+
+
+# A reviewer flagged the row as not belonging (review portal G1): it waits for a rule manager
+# and is neither voted, counted in the wave, nor approved while the flag is in one of these.
+SET_ASIDE_STATUSES = ("waiting", "deciding", "approved")
+
+
+def set_aside_records(db_path: str) -> set[str]:
+    """Record ids a reviewer set aside as "doesn't belong" (flags table, read-only). Empty when
+    the DB or its flags table doesn't exist yet (older DBs, prod before G1 deploys)."""
+    import sqlite3
+
+    if not db_path or not Path(db_path).exists():
+        return set()
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    try:
+        marks = ",".join("?" * len(SET_ASIDE_STATUSES))
+        rows = conn.execute(f"SELECT record_id FROM flags WHERE status IN ({marks})", SET_ASIDE_STATUSES)
+        return {r[0] for r in rows if r[0]}
+    except sqlite3.OperationalError as exc:
+        if "no such table" not in str(exc):
+            raise
+        return set()
+    finally:
+        conn.close()

@@ -94,14 +94,15 @@ def waiting_rows(pending: list[dict]) -> list[dict]:
     return out
 
 
-def open_in_portal(pending: list[dict], settled_items: set[str]) -> list[str]:
-    """Pending Review rows with flagged answers a reviewer hasn't settled in the portal yet."""
+def open_in_portal(pending: list[dict], settled_items: set[str], set_aside: set[str] = frozenset()) -> list[str]:
+    """Pending Review rows with flagged answers a reviewer hasn't settled in the portal yet.
+    Rows set aside for a rule manager take no room in the wave."""
     from needs_check import flagged_fields
 
     out = []
     for rec in pending:
         f = rec.get("fields") or {}
-        if f.get("Review Status") != "Pending Review" or not f.get("Flags open"):
+        if f.get("Review Status") != "Pending Review" or not f.get("Flags open") or rec["id"] in set_aside:
             continue
         fields = flagged_fields(str(f.get("Needs check") or ""))
         if any(f"{rec['id']}:{k}" not in settled_items for k in fields):
@@ -126,6 +127,7 @@ def plan_wave(
     pending: list[dict],
     *,
     settled_items: set[str],
+    set_aside: set[str] = frozenset(),
     reusable: dict[str, str],
     state: dict,
     now: datetime,
@@ -140,8 +142,8 @@ def plan_wave(
     model time), then ones that need a fresh vote. A document that failed ``MAX_FAILURES``
     nights is parked and named in the digest rather than retried forever."""
     agreed = set(state.get("agreed") or [])  # all versions agreed: waits for auto-release, takes no room
-    waiting = [r for r in waiting_rows(pending) if r["id"] not in agreed]
-    open_now = open_in_portal(pending, settled_items)
+    waiting = [r for r in waiting_rows(pending) if r["id"] not in agreed and r["id"] not in set_aside]
+    open_now = open_in_portal(pending, settled_items, set_aside)
     failures = state.get("failures") or {}
     parked = [r["id"] for r in waiting if failures.get(r["id"], 0) >= MAX_FAILURES]
     cutoff = (now.date()).toordinal() - new_days
@@ -173,6 +175,7 @@ def plan_wave(
         "open_before": len(open_now),
         "waiting": len(waiting),
         "agreed_waiting": len(agreed),
+        "set_aside": sorted(set_aside),
         "new": [r["id"] for r in new],
         "fresh": fresh,
         "reuse": by_report,
@@ -217,6 +220,7 @@ def cmd_prepare_wave(args) -> int:
     plan = plan_wave(
         pending,
         settled_items=settled_portal_items(os.getenv("NIGHTLY_REVIEW_DB", "")),
+        set_aside=ns.set_aside_records(os.getenv("NIGHTLY_REVIEW_DB", "")),
         reusable=reusable_votes(reports),
         state=state,
         now=datetime.now(timezone.utc),
@@ -684,16 +688,17 @@ def settled_portal_answers(db_path: str) -> dict[str, dict]:
     return out
 
 
-def settled_items(pending: list[dict], answers: dict[str, dict]) -> list[dict]:
+def settled_items(pending: list[dict], answers: dict[str, dict], set_aside: set[str] = frozenset()) -> list[dict]:
     """Pending rows whose every flagged answer has a recorded portal answer: ready to close.
     ``final`` holds the reviewer's answer where one was flagged and the row's answer
-    elsewhere, for the answer-locked explanation pass."""
+    elsewhere, for the answer-locked explanation pass. Rows a reviewer set aside as not
+    belonging wait for a rule manager and are never closed here."""
     from needs_check import flagged_fields
 
     out = []
     for rec in pending:
         f = rec.get("fields") or {}
-        if f.get("Review Status") != "Pending Review" or not f.get("Flags open"):
+        if f.get("Review Status") != "Pending Review" or not f.get("Flags open") or rec["id"] in set_aside:
             continue
         flagged = flagged_fields(str(f.get("Needs check") or ""))
         if not flagged or any(f"{rec['id']}:{q}" not in answers for q in flagged):
@@ -727,7 +732,10 @@ def cmd_prepare_settled(args) -> int:
     (rd / "snapshot.json").write_text(
         json.dumps({"taken_at": datetime.now(timezone.utc).isoformat(), "pending": pending, "live": []}, ensure_ascii=False, default=str)
     )
-    items = settled_items(pending, settled_portal_answers(os.getenv("NIGHTLY_REVIEW_DB", "")))
+    import nightly_state as ns
+
+    db = os.getenv("NIGHTLY_REVIEW_DB", "")
+    items = settled_items(pending, settled_portal_answers(db), ns.set_aside_records(db))
     (rd / "items.json").write_text(json.dumps(items, ensure_ascii=False, default=str, indent=1))
     logger.info("prepare-settled: %d Pending rows finished in the portal", len(items))
     print(json.dumps({"settled": len(items)}))

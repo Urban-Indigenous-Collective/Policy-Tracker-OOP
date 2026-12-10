@@ -298,3 +298,46 @@ def test_needs_check_and_flags_never_reach_the_live_table():
 
     assert "Needs check" not in approval_sync._LIVE_WRITABLE_FIELDS
     assert "Flags open" not in approval_sync._LIVE_WRITABLE_FIELDS
+
+
+def _flags_db(tmp_path, rows):
+    import sqlite3
+
+    db = tmp_path / "review.db"
+    c = sqlite3.connect(db)
+    c.execute("CREATE TABLE flags (id INTEGER PRIMARY KEY, record_id TEXT, status TEXT)")
+    c.executemany("INSERT INTO flags (record_id, status) VALUES (?, ?)", rows)
+    c.commit()
+    c.close()
+    return db
+
+
+def test_set_aside_rows_come_from_open_doesnt_belong_flags_only(tmp_path):
+    import sqlite3
+
+    import nightly_state as ns
+
+    db = _flags_db(tmp_path, [("recWait", "waiting"), ("recDeciding", "deciding"), ("recGone", "approved"),
+                              ("recBack", "declined"), ("recPulled", "withdrawn")])
+    assert ns.set_aside_records(str(db)) == {"recWait", "recDeciding", "recGone"}
+    old = tmp_path / "old.db"  # prod before G1 deploys: no flags table yet
+    sqlite3.connect(old).close()
+    assert ns.set_aside_records(str(old)) == set() and ns.set_aside_records("") == set()
+
+
+def test_a_set_aside_row_is_never_closed_or_counted_in_the_wave():
+    done = {"recDone:prevention_efforts": {"answer": "No", "draft": "Yes"}, "recDone:mechanisms": {"answer": "No", "draft": "No"}}
+    rows = [_flagged_row("recDone", _TWO)]
+    assert overnight_eval.settled_items(rows, done, {"recDone"}) == []
+    assert overnight_eval.open_in_portal(rows, set(), {"recDone"}) == []
+    waiting = [_row("recWaiting", found="2026-08-10")]
+    plan = _plan(waiting + rows, set_aside={"recDone", "recWaiting"})
+    assert plan["open_before"] == 0 and plan["waiting"] == 0 and plan["set_aside"] == ["recDone", "recWaiting"]
+
+
+def test_close_holds_a_row_set_aside_after_prepare_settled(tmp_path, monkeypatch):
+    db = _flags_db(tmp_path, [("recDone", "waiting")])
+    monkeypatch.setenv("NIGHTLY_REVIEW_DB", str(db))
+    client, out, _ = _close_run(tmp_path / "run_b", monkeypatch, "ok", _flagged_row("recDone", _TWO)["fields"])
+    client.pending_table.update.assert_not_called()
+    assert out["held"][0]["kind"] == "set_aside" and not out["approved"]
