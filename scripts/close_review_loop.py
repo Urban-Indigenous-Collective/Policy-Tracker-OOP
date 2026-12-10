@@ -152,7 +152,10 @@ def main() -> int:
             (rd / "backups").mkdir(exist_ok=True)
             (rd / "backups" / f"Pending_{rid}.json").write_text(json.dumps({"id": rid, "fields": current}, ensure_ascii=False, indent=1))
             client.pending_table.update(rid, fields)
-        approved.append({**base, **notes, "written": bool(args.apply)})
+        # The approval sync moves the row to Main v3 under a new id and matches it by its link,
+        # so the portal finds the published record by url (G8).
+        approved.append({**base, **notes, "url": ep.record_url(current), "bill": str(current.get("Bill Number") or "").strip(),
+                         "written": bool(args.apply)})
         print(f"{'approved' if args.apply else 'would approve'} {rid} ({base['state']} {base['title'][:60]}); "
               f"{len(notes['changed_answers'])} answer(s) changed by the reviewer, {len(notes['removed_sentences'])} sentence(s) removed")
     for h in held:

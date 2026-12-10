@@ -90,7 +90,8 @@ def test_finish_night_updates_state_and_results():
         {"record_id": "recE", "written": False, "skipped": "changed since the snapshot", "_file": "applied-reuse-0.json"},
     ]
     state = {"agreed": [], "failures": {"recN": 1}, "reuse_skipped": [], "review_now": ["recR"], "requests_done": {}}
-    closed = {"held": [{"record_id": "recH", "why": "explanations for mechanisms need a look", "kind": "explanation"}]}
+    closed = {"held": [{"record_id": "recH", "why": "explanations for mechanisms need a look", "kind": "explanation"}],
+              "approved": [{"record_id": "recA", "state": "MT", "title": "T", "url": "https://x.gov/a", "bill": "HB 1", "changed_answers": {}, "removed_sentences": []}]}
     new, results, log = ns.finish_night(plan=plan, applied=applied, reused_files={"applied-reuse-0.json"}, closed=closed,
                                         snapshot_pending=[{"id": "recP", "fields": {"Name": "Parked", "State": "WI"}}], state=state, night="x")
     assert new["failures"] == {"recF": 1}  # recN written; recF never reached the report
@@ -99,6 +100,7 @@ def test_finish_night_updates_state_and_results():
     assert w["added"] == 2 and w["full_review"] == 1 and w["held"][0]["kind"] == "explanation"
     assert w["parked"][0]["title"] == "Parked" and w["requests_applied"][0]["record_id"] == "recR"
     assert all("needs_check_text" not in r for r in results["records"])
+    assert w["approved"][0]["url"] == "https://x.gov/a" and w["approved"][0]["bill"] == "HB 1"
     assert {l["item_id"] for l in log} == {"recN:mechanisms", "recR:prevention_efforts"}
 
 
