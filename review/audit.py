@@ -35,6 +35,7 @@ KINDS = {
     "review_now": "Review now",
     "request_cancelled": "Request taken back",
     "send_back": "Sent back from the site",
+    "send_back_undone": "Send-back taken back",
 }
 
 # Column name -> Airtable field type, for the table-creation script.

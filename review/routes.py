@@ -10,7 +10,7 @@ from typing import Any, Callable
 import jwt
 from flask import Blueprint, Response, g, jsonify, make_response, redirect, request
 
-from review import airtable_answers, config, details, flags, nightly, google_oauth, model, people, proposals, service
+from review import airtable_answers, config, details, flags, nightly, published, google_oauth, model, people, proposals, service
 from review import auth as A
 from review import emails
 from review.db import connect, init, transaction
@@ -67,15 +67,22 @@ def _client_ip() -> str:
     return fwd or request.remote_addr or "?"
 
 
+REVIEWER_HINT_COOKIE = "uic_reviewer"
+
+
 def _set_session_cookies(resp: Response, issued: A.IssuedSession) -> None:
     secure = config.cookie_secure()
     resp.set_cookie(ACCESS_COOKIE, issued.access_token, max_age=config.ACCESS_TOKEN_TTL_SECONDS, httponly=True, secure=secure, samesite="Strict", path="/api/review")
     resp.set_cookie(REFRESH_COOKIE, issued.refresh_token, max_age=issued.refresh_max_age, httponly=True, secure=secure, samesite="Strict", path="/api/review")
+    # A hint for the public site only (G5: a "Send back" link on bill pages). No secret in it;
+    # every portal action still checks the session.
+    resp.set_cookie(REVIEWER_HINT_COOKIE, "1", max_age=issued.refresh_max_age, httponly=False, secure=secure, samesite="Lax", path="/")
 
 
 def _clear_session_cookies(resp: Response) -> None:
     for name in (ACCESS_COOKIE, REFRESH_COOKIE):
         resp.delete_cookie(name, path="/api/review", secure=config.cookie_secure(), samesite="Strict")
+    resp.delete_cookie(REVIEWER_HINT_COOKIE, path="/", secure=config.cookie_secure(), samesite="Lax")
 
 
 def _body() -> dict[str, Any]:
@@ -475,6 +482,37 @@ def nightly_approve(record_id: str):
 @signed_in()
 def nightly_try_again(record_id: str):
     return jsonify(nightly.try_again(g.me, record_id))
+
+
+@bp.get("/published")
+@signed_in()
+def published_view():
+    return jsonify(published.published(g.me))
+
+
+@bp.post("/published/<key>/looks-right")
+@signed_in()
+def published_looks_right(key: str):
+    return jsonify(published.mark_looked_right(g.me, key, bool(_body().get("on", True))))
+
+
+@bp.get("/live/search")
+@signed_in()
+def live_search():
+    return jsonify(published.search(g.me, request.args.get("q") or ""))
+
+
+@bp.post("/live/<live_id>/send-back")
+@signed_in()
+def live_send_back(live_id: str):
+    body = _body()
+    return jsonify(published.send_back(g.me, live_id, str(body.get("note") or ""), key=str(body.get("key") or "")))
+
+
+@bp.post("/live/<live_id>/send-back/undo")
+@signed_in()
+def live_send_back_undo(live_id: str):
+    return jsonify(published.undo_send_back(g.me, live_id))
 
 
 @bp.get("/nightly/holding")

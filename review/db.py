@@ -238,6 +238,21 @@ CREATE TABLE IF NOT EXISTS audit_log (
     airtable_next_try TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_audit_status ON audit_log(airtable_status, id);
+
+-- Published (G8, G5): "looks right" marks and send-backs of live records. record_key is the
+-- Pending record id from the night (or the live id); live_id is the Main v3 record.
+CREATE TABLE IF NOT EXISTS published_marks (
+    id INTEGER PRIMARY KEY,
+    record_key TEXT NOT NULL,
+    live_id TEXT NOT NULL DEFAULT '',
+    action TEXT NOT NULL CHECK (action IN ('looked_right', 'send_back')),
+    person_id INTEGER REFERENCES people(id),
+    person_name TEXT NOT NULL DEFAULT '',
+    before_status TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_published_marks ON published_marks(record_key, action);
 """
 
 _init_lock = threading.Lock()

@@ -162,6 +162,7 @@ function ReviewHeader() {
             link("/review", "WAVES")
           )}
           {link("/review/nightly", "NIGHTLY")}
+          {link("/review/published", "PUBLISHED")}
           <WaterSwitch />
           {me.isRuleManager ? (
             <Link
@@ -196,6 +197,7 @@ function ReviewHeader() {
           {[
             ["/review", "WAVES", true],
             ["/review/nightly", "NIGHTLY", true],
+            ["/review/published", "PUBLISHED", true],
             ["/review/rule-changes", "RULE CHANGES", me.isRuleManager],
             ["/review/people", "PEOPLE", me.isAdmin],
           ]

@@ -382,6 +382,12 @@ class AnswersChanged(ReviewError):
         super().__init__("answers_changed", "Its answers changed since last night; tonight’s run will prepare it again.", 409)
 
 
+def _record_url(fields: dict[str, Any]) -> str:
+    from eval_pipeline import record_url
+
+    return record_url(fields)
+
+
 def _lock_id(record_id: str) -> str:
     return f"{record_id}:explanations"
 
@@ -424,7 +430,8 @@ def approve(me: Person, record_id: str, body: dict[str, Any]) -> dict[str, Any]:
     with transaction() as conn:
         conn.execute(
             "INSERT INTO nightly_actions(night, record_id, action, person_id, person_name, detail, created_at) VALUES (?, ?, 'approved', ?, ?, ?, ?)",
-            (night, record_id, me.id, short_name(me.name, me.email), json.dumps({"explanations": texts, "removed_sentences": notes.get("removed_sentences")}), iso()),
+            (night, record_id, me.id, short_name(me.name, me.email),
+             json.dumps({"explanations": texts, "removed_sentences": notes.get("removed_sentences"), "url": _record_url(current)}), iso()),
         )
         audit.log("explanations_approved", record_id=record_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
                   bill=_bill_label(record_id), title=held.get("title") or "",

@@ -284,6 +284,26 @@ export type HoldingRow = {
 };
 export type Holding = { rows: HoldingRow[]; total: number; questions?: { field: string; label: string }[]; error?: string };
 
+/** Published (G8) and send-backs (G5). */
+export type PublishedItem = {
+  key: string;
+  liveId: string;
+  sitePath: string;
+  status: "live" | "awaiting_sync" | "sent_back";
+  billId: string;
+  title: string;
+  state: string;
+  session: string;
+  link: string;
+  publishedAt: string;
+  approvedBy: string;
+  questions: { field: string; label: string; answer: Tier | ""; explanation: string }[];
+  lookedRight: string | null;
+  sentBackBy: string | null;
+};
+export type PublishedView = { night: string; publishedAt: string | null; items: PublishedItem[]; error?: string };
+export type LiveHit = { liveId: string; billId: string; title: string; state: string; status: string };
+
 export type NightlyCheck = { problems: Record<string, string[]>; pass: boolean; savedPage?: boolean; approved?: boolean; removedSentences?: string[] };
 
 export type FlagReason = "notmmip" | "dup" | "notpolicy";
@@ -442,6 +462,11 @@ export const reviewApi = {
     call<NightlyCheck>(`/nightly/${enc(recordId)}/approve`, { method: "POST", body: { explanations } }),
   nightlyTryAgain: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/try-again`, { method: "POST" }),
   holding: () => call<Holding>("/nightly/holding"),
+  published: () => call<PublishedView>("/published"),
+  looksRight: (key: string, on: boolean) => call<{ lookedRight: string | null }>(`/published/${enc(key)}/looks-right`, { method: "POST", body: { on } }),
+  searchLive: (q: string) => call<{ results: LiveHit[] }>(`/live/search?q=${enc(q)}`),
+  sendBack: (liveId: string, note: string, key = "") => call<{ sentBack: boolean }>(`/live/${enc(liveId)}/send-back`, { method: "POST", body: { note, key } }),
+  sendBackUndo: (liveId: string) => call<{ sentBack: boolean }>(`/live/${enc(liveId)}/send-back/undo`, { method: "POST" }),
   reviewNow: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/review-now`, { method: "POST" }),
   reviewNowUndo: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/review-now/undo`, { method: "POST" }),
   nightlyTryAgainUndo: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/try-again/undo`, { method: "POST" }),

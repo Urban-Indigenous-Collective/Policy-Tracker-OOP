@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { ReviewerSendBack } from "@/components/bill/ReviewerSendBack";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import {
   trackOutboundClick,
@@ -588,6 +589,7 @@ export function BillAnalysisView({ bill }: BillAnalysisViewProps) {
           </div>
         ) : null}
       </div>
+      <ReviewerSendBack recordId={bill.id} />
     </article>
   );
 }
