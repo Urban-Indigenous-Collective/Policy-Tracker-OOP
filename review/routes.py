@@ -10,7 +10,7 @@ from typing import Any, Callable
 import jwt
 from flask import Blueprint, Response, g, jsonify, make_response, redirect, request
 
-from review import airtable_answers, config, details, flags, google_oauth, model, people, proposals, service
+from review import airtable_answers, config, details, flags, nightly, google_oauth, model, people, proposals, service
 from review import auth as A
 from review import emails
 from review.db import connect, init, transaction
@@ -448,6 +448,39 @@ def item_details(item_id: str):
 @signed_in()
 def item_details_save(item_id: str):
     return jsonify(details.save(g.me, item_id, _body()))
+
+
+# --- nightly: needs a person (G3) ------------------------------------------------------
+
+
+@bp.get("/nightly")
+@signed_in()
+def nightly_view():
+    return jsonify(nightly.needs_person(g.me))
+
+
+@bp.post("/nightly/<record_id>/recheck")
+@signed_in()
+def nightly_recheck(record_id: str):
+    return jsonify(nightly.recheck(g.me, record_id, _body()))
+
+
+@bp.post("/nightly/<record_id>/approve")
+@signed_in()
+def nightly_approve(record_id: str):
+    return jsonify(nightly.approve(g.me, record_id, _body()))
+
+
+@bp.post("/nightly/<record_id>/try-again")
+@signed_in()
+def nightly_try_again(record_id: str):
+    return jsonify(nightly.try_again(g.me, record_id))
+
+
+@bp.post("/nightly/<record_id>/try-again/undo")
+@signed_in()
+def nightly_try_again_undo(record_id: str):
+    return jsonify(nightly.undo_try_again(g.me, record_id))
 
 
 # --- doesn't belong (G1) ---------------------------------------------------------------

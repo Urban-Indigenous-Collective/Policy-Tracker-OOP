@@ -220,6 +220,46 @@ export type Details = {
 
 export type DetailsForm = { state: string; name: string; categories: string[]; summary: string; link: string };
 
+/** Nightly → needs a person (G3). */
+export type NightlyQuestion = { field: string; label: string; answer: Tier | ""; explanation: string; problems: string[]; failing: boolean };
+export type NightlyExplanation = {
+  recordId: string;
+  title: string;
+  state: string;
+  billId: string;
+  why: string;
+  link: string;
+  questions: NightlyQuestion[];
+  failingCount: number;
+  approved: boolean;
+  approvedBy: string;
+};
+export type NightlyParked = {
+  recordId: string;
+  title: string;
+  state: string;
+  billId: string;
+  link: string;
+  failures: number;
+  why: string;
+  queued: boolean;
+  inWave: boolean;
+  /** Flagged as not belonging (G1): waits for a rule manager instead. */
+  flagged: boolean;
+};
+export type NightlyNote = { recordId: string; title: string; state: string; billId: string; kind: string; why: string };
+export type NightlyView = {
+  lastRun: string | null;
+  night: string;
+  explanations: NightlyExplanation[];
+  parked: NightlyParked[];
+  notes: NightlyNote[];
+  needsCount: number;
+  agreedWaiting: number;
+  houseStyle: string[];
+};
+export type NightlyCheck = { problems: Record<string, string[]>; pass: boolean; approved?: boolean; removedSentences?: string[] };
+
 export type FlagReason = "notmmip" | "dup" | "notpolicy";
 
 /** A document flagged as not belonging, as the person who has it open sees it. */
@@ -369,6 +409,13 @@ export const reviewApi = {
   flag: (itemId: string, body: { reason: FlagReason; keep: string; note: string }) =>
     call<Flag>(`/items/${enc(itemId)}/flag`, { method: "POST", body }),
   flags: () => call<FlagQueue>("/flags"),
+  nightly: () => call<NightlyView>("/nightly"),
+  nightlyRecheck: (recordId: string, explanations: Record<string, string>) =>
+    call<NightlyCheck>(`/nightly/${enc(recordId)}/recheck`, { method: "POST", body: { explanations } }),
+  nightlyApprove: (recordId: string, explanations: Record<string, string>) =>
+    call<NightlyCheck>(`/nightly/${enc(recordId)}/approve`, { method: "POST", body: { explanations } }),
+  nightlyTryAgain: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/try-again`, { method: "POST" }),
+  nightlyTryAgainUndo: (recordId: string) => call<{ queued: boolean }>(`/nightly/${enc(recordId)}/try-again/undo`, { method: "POST" }),
   details: (itemId: string) => call<Details>(`/items/${enc(itemId)}/details`),
   /** loaded: the values the card opened with; only fields you changed are written, and only while the row still has them. */
   saveDetails: (itemId: string, body: { loaded: DetailsForm; value: DetailsForm }) =>

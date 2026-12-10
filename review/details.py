@@ -72,6 +72,15 @@ def parse_categories(raw: Any) -> list[str]:
     return [c for c in CATEGORIES if c in found]
 
 
+def _known(item_id: str) -> bool:
+    """In a wave, or parked by the nightly job (G3: "Fix the source" on a parked document)."""
+    if waves.item_by_id(item_id, include_set_aside=True):
+        return True
+    from review import nightly
+
+    return nightly.parked_item(_record_id(item_id)) is not None
+
+
 def _record_id(item_id: str) -> str:
     return item_id.split(":")[0]
 
@@ -133,7 +142,7 @@ def _view(record_id: str, fields: dict[str, Any]) -> dict[str, Any]:
 
 def get(me: Person, item_id: str) -> dict[str, Any]:
     record_id = _record_id(item_id)
-    if not waves.item_by_id(item_id, include_set_aside=True):
+    if not _known(item_id):
         raise ReviewError("not_found", "That document isn’t in a wave any more.", 404)
     if _fixture():
         return _view(record_id, _fixture_fields(record_id))
@@ -227,7 +236,7 @@ def _write_backup(record: dict[str, Any]) -> None:
 def save(me: Person, item_id: str, body: dict[str, Any]) -> dict[str, Any]:
     record_id = _record_id(item_id)
     items = [it for it in waves.all_items(include_set_aside=True) if it["recordId"] == record_id]
-    if not items:
+    if not items and not _known(item_id):
         raise ReviewError("not_found", "That document isn’t in a wave any more.", 404)
     if record_id in waves.set_aside_records():
         raise ReviewError("set_aside", "It’s flagged as not belonging, so it can’t be edited until a rule manager decides.", 409)

@@ -265,6 +265,11 @@ def flag(me: Person, item_id: str, *, reason: str, keep: str = "", note: str = "
         raise ReviewError("bad_reason", "Pick why it doesn’t belong.")
     item = waves.item_by_id(item_id, include_set_aside=True)
     if not item:
+        # A document the nightly job parked (G3) isn't in any wave, but can still be flagged.
+        from review import nightly
+
+        item = nightly.parked_item(item_id.split(":")[0])
+    if not item:
         raise ReviewError("not_found", "That document isn’t in a wave any more.", 404)
     record_id = item["recordId"]
     siblings = [it for it in waves.all_items(include_set_aside=True) if it["recordId"] == record_id]
@@ -293,10 +298,11 @@ def flag(me: Person, item_id: str, *, reason: str, keep: str = "", note: str = "
             ),
         )
         fid = int(cur.lastrowid)
-        conn.execute(
-            f"DELETE FROM locks WHERE item_id IN ({','.join('?' * len(siblings))})",
-            tuple(it["itemId"] for it in siblings),
-        )
+        if siblings:
+            conn.execute(
+                f"DELETE FROM locks WHERE item_id IN ({','.join('?' * len(siblings))})",
+                tuple(it["itemId"] for it in siblings),
+            )
     if direct:
         _approve(fid, claim)
         f = detail(fid, me)

@@ -1,0 +1,178 @@
+"""Review panel G3: Nightly → "needs a person": held explanations, parked rows, notes."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from tests.test_review_flags import FakeAirtable
+from tests.test_review_panel import H, client, make_person, review_env, sign_in  # noqa: F401 - fixtures
+
+HR = "recFixtureHR136"
+FIXED = {
+    "indigenous_representation": "Somewhat. The task force includes 'One representative from Papa Ola Lokahi' as a nonvoting member, so a Native Hawaiian health body has a seat but no vote. It is Somewhat rather than Yes because the role carries no vote.",
+    "mechanisms": "Yes. The task force must report its findings and recommendations to the legislature before the next regular session. It is Yes because the results go to the legislature.",
+}
+
+
+def _setup(client):  # noqa: F811
+    make_person("maya@example.com", name="Maya Rivera")
+    make_person("sutton@example.com", name="Sutton Reyes")
+    sign_in(client, "maya@example.com")
+
+
+def _view(client):  # noqa: F811
+    return client.get("/api/review/nightly").get_json()
+
+
+def test_the_sample_night_shows_what_needs_a_person(client, review_env):  # noqa: F811
+    _setup(client)
+    v = _view(client)
+    e = v["explanations"][0]
+    assert e["recordId"] == HR and e["billId"] == "HR136"
+    failing = {q["field"]: q for q in e["questions"] if q["failing"]}
+    assert set(failing) == {"indigenous_representation", "mechanisms"} and e["failingCount"] == 2
+    assert failing["indigenous_representation"]["problems"] == ["The closing sentence is missing. It needs “It is Somewhat rather than Yes because…”."]
+    assert failing["mechanisms"]["problems"][0].startswith("The quote isn’t in the document: ‘submit a report of its findings’")
+    assert [q["label"] for q in e["questions"]] == ["Representation", "Mechanisms", "Centering", "Survivor input", "Prevention", "Gender"]
+    assert v["parked"][0]["recordId"] == "recFixtureS336" and v["parked"][0]["failures"] == 3 and not v["parked"][0]["queued"]
+    assert v["notes"][0]["kind"] == "changed"
+    assert v["needsCount"] == 2 and len(v["houseStyle"]) == 4
+
+
+def test_recheck_runs_the_jobs_own_checks(client, review_env):  # noqa: F811
+    _setup(client)
+    r = client.post(f"/api/review/nightly/{HR}/recheck", json={"explanations": {"mechanisms": FIXED["mechanisms"]}}, headers=H).get_json()
+    assert r["pass"] is False and r["problems"]["mechanisms"] == [] and r["problems"]["indigenous_representation"]
+    r = client.post(f"/api/review/nightly/{HR}/recheck", json={"explanations": FIXED}, headers=H).get_json()
+    assert r["pass"] is True
+
+
+def test_approve_refuses_while_checks_fail_then_approves_once(client, review_env):  # noqa: F811
+    _setup(client)
+    r = client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": {"mechanisms": FIXED["mechanisms"]}}, headers=H).get_json()
+    assert r["approved"] is False
+    r = client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": FIXED}, headers=H).get_json()
+    assert r["approved"] is True
+    e = _view(client)["explanations"][0]
+    assert e["approved"] and e["approvedBy"] == "Maya R." and _view(client)["needsCount"] == 1
+    resp = client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": FIXED}, headers=H)
+    assert resp.status_code == 409 and "already approved" in resp.get_json()["message"]
+
+
+def test_try_again_is_queued_once(client, review_env):  # noqa: F811
+    _setup(client)
+    assert client.post("/api/review/nightly/recFixtureS336/try-again", headers=H).get_json() == {"queued": True}
+    assert client.post("/api/review/nightly/recFixtureS336/try-again", headers=H).get_json() == {"queued": True}
+    v = _view(client)
+    assert v["parked"][0]["queued"] and v["needsCount"] == 1
+    assert client.post("/api/review/nightly/recNotParked1/try-again", headers=H).status_code == 404
+
+
+# --- against Airtable and the job's files ------------------------------------------------
+
+
+@pytest.fixture()
+def live(monkeypatch, review_env, tmp_path):  # noqa: F811
+    """Real paths: the job's results in NIGHTLY_VOTE_DIR, a fake Airtable."""
+    from review import nightly
+    from review.fixtures import _BILLS
+
+    (tmp_path / "nightly").mkdir()
+    night = nightly._fixture_night()
+    monkeypatch.setenv("NIGHTLY_VOTE_DIR", str(tmp_path / "nightly"))
+    (tmp_path / "nightly" / "nightly_vote_results.json").write_text(json.dumps(night))
+    fake = FakeAirtable()
+    fake.pending_table.records[HR]["fields"].update({"Summary": "A task force. Wrong sentence.", "Needs check": '• Summary sentence to confirm: "Wrong sentence." (a source says otherwise, checker)', "Flags open": 2})
+    monkeypatch.setattr(nightly, "_client", lambda: fake)
+    monkeypatch.setattr(nightly, "_source_text", lambda rid, current: _BILLS[HR]["text"])
+    return fake
+
+
+def test_approve_writes_the_row_with_the_jobs_closing_step_after_a_backup(client, live):  # noqa: F811
+    from review import config
+
+    _setup(client)
+    r = client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": FIXED}, headers=H).get_json()
+    assert r["approved"] and r["removedSentences"] == ["Wrong sentence."]
+    rid, fields = live.writes[-1]
+    assert rid == HR and fields["Review Status"] == "Approved" and fields["Flags open"] == 0
+    assert fields["Indigenous Representation Required?"] == "Somewhat"
+    assert fields["Indigenous Representation Required"] == FIXED["indigenous_representation"]
+    assert fields["Summary"] == "A task force."
+    backup = next((config.db_path().parent / "backups" / "review_nightly").glob(f"*-{HR}.json"))
+    assert oct(backup.stat().st_mode & 0o777) == "0o600"
+
+
+@pytest.mark.parametrize("status", ["Approved", "Rejected"])
+def test_approve_only_writes_a_row_still_waiting(client, live, status):  # noqa: F811
+    _setup(client)
+    live.pending_table.records[HR]["fields"]["Review Status"] = status
+    resp = client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": FIXED}, headers=H)
+    assert resp.status_code == 409 and live.writes == []
+
+
+def test_approve_with_airtable_down_records_nothing(client, live):  # noqa: F811
+    _setup(client)
+    live.down = True
+    resp = client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": FIXED}, headers=H)
+    assert resp.status_code == 502
+    assert not _view(client)["explanations"][0]["approved"]
+
+
+def test_try_again_appends_the_agreed_request(client, live, tmp_path):  # noqa: F811
+    _setup(client)
+    client.post("/api/review/nightly/recFixtureS336/try-again", headers=H)
+    client.post("/api/review/nightly/recFixtureS336/try-again", headers=H)
+    lines = (tmp_path / "nightly" / "nightly_vote_requests.jsonl").read_text().splitlines()
+    assert len(lines) == 1
+    req = json.loads(lines[0])
+    assert req["action"] == "try_again" and req["record_id"] == "recFixtureS336" and req["by"] == "maya@example.com"
+
+
+def test_a_set_aside_document_isnt_offered_for_an_explanation_fix(client, live, monkeypatch):  # noqa: F811
+    from review import flags
+
+    monkeypatch.setattr(flags, "notify_slack", lambda text: None)
+    _setup(client)
+    client.post(f"/api/review/items/{HR}:indigenous_representation/flag", json={"reason": "notmmip"}, headers=H)
+    v = _view(client)
+    assert v["explanations"] == [] and any(n["kind"] == "set_aside" for n in v["notes"])
+    assert client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": FIXED}, headers=H).status_code == 409
+
+
+def test_a_parked_document_can_be_flagged_and_its_source_fixed(client, review_env, monkeypatch):  # noqa: F811
+    from review import flags, waves
+
+    monkeypatch.setattr(flags, "notify_slack", lambda text: None)
+    monkeypatch.setattr(waves, "all_items", lambda **kw: [])  # parked: in no wave
+    _setup(client)
+    d = client.get("/api/review/items/recFixtureS336:parked/details").get_json()
+    loaded = {k: d[k] for k in ("state", "name", "categories", "summary", "link")}
+    r = client.post("/api/review/items/recFixtureS336:parked/details", json={"loaded": loaded, "value": {**loaded, "link": "https://web.archive.org/web/2020/https://example.org/s336"}}, headers=H)
+    assert r.status_code == 200 and r.get_json()["changed"] == ["Bill Overview (Link)"]
+    f = client.post("/api/review/items/recFixtureS336:parked/flag", json={"reason": "notpolicy"}, headers=H).get_json()
+    assert f["status"] == "waiting" and f["waves"] == []
+    assert _view(client)["parked"][0]["flagged"] is True
+
+
+def test_try_again_can_be_taken_back_before_the_night(client, live, tmp_path):  # noqa: F811
+    _setup(client)
+    client.post("/api/review/nightly/recFixtureS336/try-again", headers=H)
+    assert client.post("/api/review/nightly/recFixtureS336/try-again/undo", headers=H).get_json() == {"queued": False}
+    lines = [json.loads(x) for x in (tmp_path / "nightly" / "nightly_vote_requests.jsonl").read_text().splitlines()]
+    assert [x["action"] for x in lines] == ["try_again", "cancel"] and lines[1]["cancels"] == lines[0]["id"]
+    assert _view(client)["parked"][0]["queued"] is False
+    # Queue it again: a fresh request, not the taken-back one.
+    client.post("/api/review/nightly/recFixtureS336/try-again", headers=H)
+    assert _view(client)["parked"][0]["queued"] is True
+
+
+def test_undo_after_the_night_took_it_says_so(client, live, tmp_path):  # noqa: F811
+    _setup(client)
+    client.post("/api/review/nightly/recFixtureS336/try-again", headers=H)
+    req = json.loads((tmp_path / "nightly" / "nightly_vote_requests.jsonl").read_text().splitlines()[0])
+    (tmp_path / "nightly" / "nightly_vote_state.json").write_text(json.dumps({"requests_done": {req["id"]: "2026-12-11"}}))
+    resp = client.post("/api/review/nightly/recFixtureS336/try-again/undo", headers=H)
+    assert resp.status_code == 409 and "already took it" in resp.get_json()["message"]

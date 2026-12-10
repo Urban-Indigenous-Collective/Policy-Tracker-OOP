@@ -197,6 +197,20 @@ CREATE TABLE IF NOT EXISTS detail_edits (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_detail_edits_record ON detail_edits(record_id, id);
+
+-- The portal's own actions on the nightly job's results (G3): an explanation fix approved,
+-- a parked row sent to try again. The job's files stay its own; this is the portal's record.
+CREATE TABLE IF NOT EXISTS nightly_actions (
+    id INTEGER PRIMARY KEY,
+    night TEXT NOT NULL DEFAULT '',
+    record_id TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('approved', 'try_again')),
+    person_id INTEGER REFERENCES people(id),
+    person_name TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_nightly_actions ON nightly_actions(night, record_id);
 """
 
 _init_lock = threading.Lock()
