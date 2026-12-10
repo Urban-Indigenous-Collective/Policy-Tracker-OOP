@@ -62,7 +62,9 @@ def first_answers(db_path: str | Path) -> dict[str, str]:
     accuracy up."""
     if not db_path or not Path(db_path).exists():
         return {}
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    import nightly_state
+
+    conn = nightly_state.review_db_connect(db_path)
     try:
         rows = conn.execute("SELECT item_id, first_answer FROM answers ORDER BY id").fetchall()
     finally:

@@ -304,7 +304,7 @@ def set_aside_records(db_path: str) -> set[str]:
 
     if not db_path or not Path(db_path).exists():
         return set()
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = review_db_connect(db_path)
     try:
         marks = ",".join("?" * len(SET_ASIDE_STATUSES))
         rows = conn.execute(f"SELECT record_id FROM flags WHERE status IN ({marks})", SET_ASIDE_STATUSES)
@@ -328,7 +328,7 @@ def source_changed_records(db_path: str) -> set[str]:
 
     if not db_path or not Path(db_path).exists():
         return set()
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    conn = review_db_connect(db_path)
     try:
         out = set()
         for rid, after in conn.execute("SELECT record_id, after FROM detail_edits"):
@@ -401,3 +401,31 @@ def held_source_text(record_id: str) -> str | None:
     except (OSError, json.JSONDecodeError):
         return None
     return f"{texts.get('primary') or ''}\n{texts.get('related') or ''}"
+
+
+def review_db_connect(db_path: str):
+    """A read-only connection to the review portal's database (review.db).
+
+    The nightly job sees it through a read-only mount, and the portal keeps it in WAL mode, so
+    SQLite may refuse to open it in place (it needs to create its -shm file). Then the
+    database (with its -wal, if any) is copied to a temporary folder and the copy is read:
+    a snapshot as of that moment, which is all the nightly job needs."""
+    import atexit
+    import shutil
+    import sqlite3
+    import tempfile
+
+    try:
+        conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchall()
+        return conn
+    except sqlite3.OperationalError:
+        pass
+    tmp = Path(tempfile.mkdtemp(prefix="review-db-"))
+    atexit.register(shutil.rmtree, tmp, True)
+    src = Path(db_path)
+    for suffix in ("", "-wal"):
+        f = Path(str(src) + suffix)
+        if f.exists():
+            shutil.copyfile(f, tmp / (src.name + suffix))
+    return sqlite3.connect(str(tmp / src.name))

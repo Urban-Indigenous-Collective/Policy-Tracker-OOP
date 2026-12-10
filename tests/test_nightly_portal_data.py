@@ -220,3 +220,22 @@ def test_review_now_goes_in_even_when_the_wave_is_full():
     plan = overnight_eval.plan_wave(full + [asked, other], settled_items=set(), reusable={}, state={"review_now": ["recAsked"]},
                                     now=datetime(2026, 12, 10, tzinfo=timezone.utc))
     assert plan["fresh"] == ["recAsked"] and plan["full_review_ids"] == ["recAsked"]
+
+
+def test_review_db_falls_back_to_a_copy_when_it_cant_be_opened_in_place(tmp_path, monkeypatch):
+    db = tmp_path / "review.db"
+    writer = sqlite3.connect(db)
+    writer.execute("PRAGMA journal_mode=WAL")
+    writer.execute("CREATE TABLE flags (record_id TEXT, status TEXT)")
+    writer.execute("INSERT INTO flags VALUES ('recA', 'waiting')")
+    writer.commit()  # still in the -wal file while the writer is open
+    real = sqlite3.connect
+
+    def refuse_in_place(target, *a, **k):
+        if str(target).startswith("file:") and "mode=ro" in str(target):
+            raise sqlite3.OperationalError("unable to open database file")
+        return real(target, *a, **k)
+
+    monkeypatch.setattr(sqlite3, "connect", refuse_in_place)
+    assert ns.set_aside_records(str(db)) == {"recA"}
+    writer.close()

@@ -116,7 +116,9 @@ def settled_portal_items(db_path: str) -> set[str]:
 
     if not db_path or not Path(db_path).exists():
         return set()
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    import nightly_state
+
+    conn = nightly_state.review_db_connect(db_path)
     try:
         return {r[0] for r in conn.execute("SELECT item_id FROM answers WHERE status IN ('recorded', 'pending')")}
     finally:
@@ -670,7 +672,9 @@ def settled_portal_answers(db_path: str) -> dict[str, dict]:
 
     if not db_path or not Path(db_path).exists():
         return {}
-    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    import nightly_state
+
+    conn = nightly_state.review_db_connect(db_path)
     conn.row_factory = sqlite3.Row
     try:
         rows = conn.execute(
