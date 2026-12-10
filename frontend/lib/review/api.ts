@@ -38,7 +38,11 @@ export type Rule = {
 
 export type Quote = { pre: string; mark: string; post: string; found?: boolean };
 
-export type DocBlock = { text: string; quote?: number; markStart?: number; markEnd?: number };
+/** sweeps: lines that may matter (G6) inside this paragraph, anchored as s1, s2… */
+export type DocBlock = { text: string; quote?: number; markStart?: number; markEnd?: number; sweeps?: { n: number; start: number; end: number }[] };
+
+/** Lines that may matter (G6): other sentences with the wave's keywords. */
+export type Sweep = { words: string[]; lines: { n: number; pre: string; mark: string; post: string }[]; total: number };
 
 export type ExchangeMessage = {
   who: "you" | "model";
@@ -133,6 +137,7 @@ export type ItemDetail = {
   blocks: DocBlock[];
   hasText: boolean;
   related: Related | null;
+  sweep: Sweep;
   rule: Rule;
   lockedBy: { name: string; initials: string } | null;
   segments: ItemState[];

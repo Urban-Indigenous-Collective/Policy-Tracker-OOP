@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { DetailsCard } from "@/components/review/DetailsCard";
 import { DocumentText } from "@/components/review/DocumentText";
 import { FlagLink, FlagPanel } from "@/components/review/FlagDocument";
+import { LinesThatMatter } from "@/components/review/LinesThatMatter";
 import { ProposalSent, ProposeForm } from "@/components/review/ProposeForm";
 import { useReviewSession } from "@/components/review/ReviewSession";
 import { Bubble, CheckingLoader, ChoiceButtons, FoldedRule, Label, QuoteText, RuleOpenLines, Segments } from "@/components/review/ui";
@@ -85,6 +86,7 @@ export function DesktopBill({
   const [reply, setReply] = useState("");
   const [query, setQuery] = useState("");
   const [flagging, setFlagging] = useState(false);
+  const [activeSweep, setActiveSweep] = useState(0);
   // "Wrong or dead source" opens the Details card for editing (remounts it in edit mode).
   const [detailsEdit, setDetailsEdit] = useState(0);
   const { me } = useReviewSession();
@@ -196,6 +198,17 @@ export function DesktopBill({
               </a>
             ))}
           </div>
+
+          {c.stage === "answer" && !flagging && d.sweep ? (
+            <LinesThatMatter
+              sweep={d.sweep}
+              active={activeSweep}
+              onPick={(n) => {
+                setActiveSweep(n);
+                document.getElementById(`s${n}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+              }}
+            />
+          ) : null}
 
           {c.stage === "answer" && !flagging ? (
             <div className="uic-review-glass sticky bottom-6 z-[2] -mx-[22px] flex flex-col gap-5 rounded-[var(--radius-review-panel)] p-[22px]">
@@ -355,7 +368,7 @@ export function DesktopBill({
           </div>
           <div className="flex flex-1 flex-col gap-3.5 overflow-y-auto px-10 pb-12 pt-8 text-[length:var(--text-review-doc)] leading-[var(--leading-review-doc)] text-foreground-muted">
             {d.hasText ? (
-              <DocumentText blocks={d.blocks} active={active} query={query} related={d.related} />
+              <DocumentText blocks={d.blocks} active={active} query={query} related={d.related} activeSweep={activeSweep} />
             ) : (
               <p className="m-0">The full text isn’t saved for this bill. Use the focus quotes, or open the official page.</p>
             )}

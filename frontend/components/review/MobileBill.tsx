@@ -8,6 +8,7 @@ import { ProposalSent, ProposeForm } from "@/components/review/ProposeForm";
 import { ReviewWater } from "@/components/review/ReviewWater";
 import { DetailsSheetBody } from "@/components/review/DetailsCard";
 import { FlagLink, FlagPanel } from "@/components/review/FlagDocument";
+import { LinesThatMatter } from "@/components/review/LinesThatMatter";
 import { useReviewSession } from "@/components/review/ReviewSession";
 import { Bubble, CheckingLoader, ChoiceButtons, QuoteText, TierPill } from "@/components/review/ui";
 import { reviewWater } from "@/lib/design/tokens";
@@ -57,6 +58,7 @@ export function MobileBill({
   const [proposing, setProposing] = useState<"idle" | "form" | "sent">("idle");
   const [reply, setReply] = useState("");
   const [flagging, setFlagging] = useState(false);
+  const [activeSweep, setActiveSweep] = useState(0);
   const [details, setDetails] = useState<"closed" | "read" | "edit">("closed");
   const { me } = useReviewSession();
   const drag = useRef<{ y0: number; t0: number; moved: boolean; id: number; el: Element } | null>(null);
@@ -139,12 +141,23 @@ export function MobileBill({
             </div>
           ))}
         </section>
+        {c.stage === "answer" && d.sweep ? (
+          <LinesThatMatter
+            compact
+            sweep={d.sweep}
+            active={activeSweep}
+            onPick={(n) => {
+              setActiveSweep(n);
+              document.getElementById(`ms${n}`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+            }}
+          />
+        ) : null}
         <div className="mb-2 mt-7 flex items-center gap-3 text-[10px] font-bold tracking-[2.5px] text-muted">
           <span>FULL TEXT</span>
           <span className="h-px flex-1 bg-[rgb(255_255_255/0.12)]" />
         </div>
         {d.hasText ? (
-          <DocumentText blocks={d.blocks} active={active} query="" related={d.related} compact idPrefix="mq" />
+          <DocumentText blocks={d.blocks} active={active} query="" related={d.related} compact idPrefix="mq" activeSweep={activeSweep} sweepPrefix="ms" />
         ) : (
           <p className="m-0">The full text isn’t saved for this bill.{d.link ? " " : ""}{d.link ? <a href={d.link} target="_blank" rel="noopener noreferrer" className="text-review-mint">Open the official page</a> : null}</p>
         )}

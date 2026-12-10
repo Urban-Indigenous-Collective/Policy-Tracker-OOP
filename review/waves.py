@@ -124,9 +124,10 @@ def focus_quote(quote: str, text: str, context: int = 90) -> dict[str, Any]:
     }
 
 
-def doc_blocks(text: str, quotes: list[dict[str, Any]], limit: int = 400_000) -> list[dict[str, Any]]:
+def doc_blocks(text: str, quotes: list[dict[str, Any]], limit: int = 400_000, sweeps: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Split the document into paragraphs; a paragraph holding a focus quote is marked with
-    its quote number and the highlight's offsets inside the paragraph."""
+    its quote number and the highlight's offsets inside the paragraph. Lines that may matter
+    (G6, ``sweeps``: {n, span}) are marked the same way in ``sweeps`` as {n, start, end}."""
     text = (text or "")[:limit]
     blocks: list[dict[str, Any]] = []
     pos = 0
@@ -143,6 +144,14 @@ def doc_blocks(text: str, quotes: list[dict[str, Any]], limit: int = 400_000) ->
                 a = span[0] - start - lead
                 b = min(span[1], end) - start - lead
                 block.update({"quote": i + 1, "markStart": max(0, a), "markEnd": max(a, b)})
+        marks = []
+        for sw in sweeps or []:
+            s0, s1 = sw["span"]
+            if start <= s0 < end:
+                a = max(0, s0 - start - lead)
+                marks.append({"n": sw["n"], "start": a, "end": max(a, min(s1, end) - start - lead)})
+        if marks:
+            block["sweeps"] = marks
         blocks.append(block)
         pos = end
     return blocks

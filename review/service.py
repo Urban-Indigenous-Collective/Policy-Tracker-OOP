@@ -380,6 +380,9 @@ def item_detail(me: Person, item_id: str) -> dict[str, Any]:
         rule = rule_view(conn, it["wave"])
     a = cur.get(item_id)
     mine = a if a and a["person_id"] == me.id else None
+    from review.sweep import sweep
+
+    lines = sweep(it.get("text") or "", it["wave"], [q["span"] for q in it["quotes"] if q.get("span")])
     detail = {
         "itemId": item_id,
         "wave": it["wave"],
@@ -391,7 +394,8 @@ def item_detail(me: Person, item_id: str) -> dict[str, Any]:
         "link": it["link"],
         "docMeta": it.get("docMeta") or "",
         "quotes": [{k: q.get(k) for k in ("pre", "mark", "post", "found")} for q in it["quotes"]],
-        "blocks": waves.doc_blocks(it.get("text") or "", it["quotes"]),
+        "blocks": waves.doc_blocks(it.get("text") or "", it["quotes"], sweeps=lines["lines"]),
+        "sweep": {"words": lines["words"], "lines": [{k: x[k] for k in ("n", "pre", "mark", "post")} for x in lines["lines"]], "total": lines["total"]},
         "hasText": bool(it.get("text")),
         "related": it.get("related"),
         "rule": rule,
@@ -403,6 +407,7 @@ def item_detail(me: Person, item_id: str) -> dict[str, Any]:
     if lock["lockedBy"]:
         detail["blocks"] = []
         detail["quotes"] = []
+        detail["sweep"] = {"words": lines["words"], "lines": [], "total": 0}
     elif mine:
         detail["answer"] = get_answer(me, mine["id"])
     elif a:
