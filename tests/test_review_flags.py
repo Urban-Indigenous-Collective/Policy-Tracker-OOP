@@ -352,7 +352,7 @@ def test_a_stale_claim_whose_row_says_rejected_is_finished_not_declined(client, 
     fid = _flag(client).get_json()["id"]
     # The first approval wrote Airtable, then the process died before recording it.
     airtable.pending_table.records["recFixtureHR136"]["fields"]["Review Status"] = "Rejected"
-    _stuck_deciding(fid, minutes_ago=5)
+    _stuck_deciding(fid, minutes_ago=45)
     sign_in(client, "austin@example.com")
     resp = client.post(f"/api/review/flags/{fid}/decide", json={"decision": "decline"}, headers=H)
     assert resp.status_code == 409 and "already removed" in resp.get_json()["message"]
@@ -365,7 +365,7 @@ def test_a_stale_claim_on_a_waiting_row_can_be_taken_over(client, airtable):  # 
     _setup(client)
     sign_in(client, "maya@example.com")
     fid = _flag(client).get_json()["id"]
-    _stuck_deciding(fid, minutes_ago=5)
+    _stuck_deciding(fid, minutes_ago=45)
     sign_in(client, "austin@example.com")
     resp = client.post(f"/api/review/flags/{fid}/decide", json={"decision": "decline"}, headers=H)
     assert resp.get_json()["status"] == "declined" and HR136 in _ids(client)
@@ -410,3 +410,29 @@ def test_fixture_mode_keeps_flag_emails_local(client, review_env, monkeypatch): 
     _flag(client)
     assert review_env["sent"] == []
     assert any("-flag-" in p.name for p in (review_env["tmp"] / "outbox").iterdir())
+
+
+def test_a_claim_still_inside_a_slow_airtable_write_cant_be_taken_over(client, airtable):  # noqa: F811
+    _setup(client)
+    sign_in(client, "maya@example.com")
+    fid = _flag(client).get_json()["id"]
+    _stuck_deciding(fid, minutes_ago=12)  # a reject retrying through a 429 spell
+    sign_in(client, "austin@example.com")
+    resp = client.post(f"/api/review/flags/{fid}/decide", json={"decision": "decline"}, headers=H)
+    assert resp.status_code == 409
+
+
+def test_a_takeover_that_cant_read_the_row_lets_go(client, airtable):  # noqa: F811
+    _setup(client)
+    sign_in(client, "maya@example.com")
+    fid = _flag(client).get_json()["id"]
+    _stuck_deciding(fid, minutes_ago=45)
+
+    def broken(rid):
+        raise ConnectionError("airtable down")
+
+    airtable.pending_table.get = broken
+    sign_in(client, "austin@example.com")
+    resp = client.post(f"/api/review/flags/{fid}/decide", json={"decision": "decline"}, headers=H)
+    assert resp.status_code == 502
+    assert client.get("/api/review/flags").get_json()["waiting"][0]["status"] == "waiting"

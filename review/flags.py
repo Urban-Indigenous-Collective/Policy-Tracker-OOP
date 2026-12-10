@@ -40,7 +40,9 @@ REASON_AS = {
     "notpolicy": "not a policy document",
 }
 AIRTABLE_DOWN = "Couldn’t reach Airtable, so nothing changed. Try again in a moment."
-_STALE_DECIDING = timedelta(minutes=2)
+# A claim older than this can be taken over. Well above the slowest Airtable write: the client
+# retries 429/5xx six times with backoff (about 2 minutes of sleeps) at up to 70s an attempt.
+_STALE_DECIDING = timedelta(minutes=30)
 
 
 # --- Airtable (module functions so tests can replace them) -----------------------------
@@ -334,7 +336,7 @@ Claim = tuple[int, str]  # (decided_by, decided_at) of the rule manager who hold
 
 def _claim(fid: int, me: Person) -> Claim:
     """Take a waiting flag for a decision, so two rule managers can't both decide it. A claim
-    left 'deciding' for over two minutes (the process died mid-write) can be taken over; if
+    left 'deciding' for over 30 minutes (the process died mid-write) can be taken over; if
     the Pending row already says Rejected, that earlier approval is finished instead."""
     from airtable_fields import REVIEW_STATUS_REJECTED
 
@@ -350,7 +352,15 @@ def _claim(fid: int, me: Person) -> Claim:
         if not cur.rowcount:
             raise ReviewError("decided", "Someone already decided this one.", 409)
     claim: Claim = (me.id, now)
-    if prior["status"] == "deciding" and pending_status(prior["record_id"]) == REVIEW_STATUS_REJECTED:
+    if prior["status"] != "deciding":
+        return claim
+    try:
+        status = pending_status(prior["record_id"])
+    except Exception as exc:  # noqa: BLE001 - can't tell what the earlier write did: let go and say so
+        logger.exception("review flags: couldn't read %s while taking over flag %s", prior["record_id"], fid)
+        _release(fid, claim)
+        raise ReviewError("airtable", AIRTABLE_DOWN, 502) from exc
+    if status == REVIEW_STATUS_REJECTED:
         with transaction() as conn:
             conn.execute(
                 "UPDATE flags SET status = 'approved', decided_by = ?, decided_by_name = ?, decided_at = ?, airtable_at = ? "
