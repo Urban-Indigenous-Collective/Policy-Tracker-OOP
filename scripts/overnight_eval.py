@@ -136,9 +136,9 @@ def plan_wave(
 ) -> dict:
     """Tonight's additions to the review portal's rolling wave of ``size`` documents.
 
-    New arrivals (discovered in the last ``new_days`` days) always go in, so the morning Slack
-    post can link them. The rest of the room goes to the oldest waiting documents: first ones
-    an earlier vote already scored (``reusable``: record id -> that run's release report, no
+    New arrivals (discovered in the last ``new_days`` days) and documents a reviewer asked to
+    review now always go in, so the morning Slack post can link them. The rest of the room
+    goes to the oldest waiting documents: first ones an earlier vote already scored (``reusable``: record id -> that run's release report, no
     model time), then ones that need a fresh vote. A document that failed ``MAX_FAILURES``
     nights is parked and named in the digest rather than retried forever."""
     agreed = set(state.get("agreed") or [])  # all versions agreed: waits for auto-release, takes no room
@@ -161,7 +161,8 @@ def plan_wave(
     skipped_reuse = set(state.get("reuse_skipped") or [])
     reuse, fresh = [], []
     for r in live:
-        if room <= 0 or is_new(r):
+        # A reviewer's "Review now" always goes in, like a new arrival; the rest wait for room.
+        if is_new(r) or (room <= 0 and r["id"] not in asked):
             continue
         if r["id"] in reusable and r["id"] not in skipped_reuse:
             reuse.append(r["id"])
