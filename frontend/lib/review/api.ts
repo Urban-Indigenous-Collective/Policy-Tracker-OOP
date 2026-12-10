@@ -258,7 +258,8 @@ export type NightlyView = {
   agreedWaiting: number;
   houseStyle: string[];
 };
-export type NightlyCheck = { problems: Record<string, string[]>; pass: boolean; approved?: boolean; removedSentences?: string[] };
+/** savedPage: last night's text wasn't kept for this row, so quotes were checked against the saved page. */
+export type NightlyCheck = { problems: Record<string, string[]>; pass: boolean; savedPage?: boolean; approved?: boolean; removedSentences?: string[] };
 
 export type FlagReason = "notmmip" | "dup" | "notpolicy";
 

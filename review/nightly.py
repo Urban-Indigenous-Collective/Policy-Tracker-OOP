@@ -276,12 +276,19 @@ def _held(record_id: str) -> tuple[dict[str, Any], str]:
     raise ReviewError("not_found", "That document isn’t waiting for an explanation fix any more.", 404)
 
 
-def _source_text(record_id: str, current: dict[str, Any]) -> str:
+def _source_text(record_id: str, current: dict[str, Any]) -> tuple[str, bool]:
+    """(the text to check quotes against, whether it's only the saved page). First choice is
+    exactly what last night's explanation pass checked (primary plus related context, kept by
+    the job for held rows); otherwise the saved page, in the job's link order."""
     if _fixture() and not os.getenv("NIGHTLY_VOTE_DIR"):
         from review.fixtures import _BILLS
 
-        return (_BILLS.get(record_id) or {}).get("text") or ""
-    return waves._saved_text([str(current.get("Bill Text") or ""), str(current.get("Bill Overview (Link)") or current.get("Bill Overview") or "")])  # noqa: SLF001
+        return (_BILLS.get(record_id) or {}).get("text") or "", False
+    held = _ns().held_source_text(record_id)
+    if held is not None:
+        return held, False
+    urls = [str(current.get(k) or "") for k in ("Bill Overview (Link)", "Bill Overview", "Bill Text")]
+    return waves._saved_text(urls), True  # noqa: SLF001
 
 
 def _texts(held: dict[str, Any], body: dict[str, Any]) -> dict[str, str]:
@@ -308,7 +315,12 @@ def _check_all(held: dict[str, Any], texts: dict[str, str], source: str) -> dict
 
 def _current(record_id: str) -> dict[str, Any]:
     if _fixture() and not os.getenv("NIGHTLY_VOTE_DIR"):
-        return {"id": record_id, "fields": {"Review Status": "Pending Review"}}
+        from eval_pipeline import EVAL_FIELDS
+
+        night = _fixture_night()
+        held = next((h for h in night["wave"]["held"] if h["record_id"] == record_id and h.get("explanations")), None)
+        answers = {col: (held["explanations"][q]["answer"] if held else None) for q, col in EVAL_FIELDS.items()}
+        return {"id": record_id, "fields": {"Review Status": "Pending Review", **answers}}
     try:
         return _client().pending_table.get(record_id)
     except Exception as exc:  # noqa: BLE001
@@ -323,8 +335,44 @@ def _current(record_id: str) -> dict[str, Any]:
 def recheck(me: Person, record_id: str, body: dict[str, Any]) -> dict[str, Any]:
     held, _night = _held(record_id)
     texts = _texts(held, body)
-    problems = _check_all(held, texts, _source_text(record_id, (_current(record_id).get("fields") or {})))
-    return {"problems": problems, "pass": not any(problems.values())}
+    source, saved_page = _source_text(record_id, (_current(record_id).get("fields") or {}))
+    problems = _check_all(held, texts, source)
+    return {"problems": problems, "pass": not any(problems.values()), "savedPage": saved_page}
+
+
+def _answers_still_current(record_id: str, answers: dict[str, Any], current: dict[str, Any]) -> None:
+    """The answers the night locked, rebuilt the way prepare-settled builds them: the latest
+    recorded portal answer for each flagged question, the row's own value for the rest. A 409
+    if any changed since (an answer undone or reopened, edited in Airtable, or a re-vote)."""
+    from eval_pipeline import EVAL_FIELDS, normalize_answer
+    from needs_check import flagged_fields
+
+    changed = AnswersChanged()
+    flagged = flagged_fields(str(current.get("Needs check") or ""))
+    with connect() as conn:
+        recorded = {
+            r["item_id"]: r
+            for r in rows(
+                conn,
+                "SELECT item_id, final_answer, first_answer FROM answers WHERE status = 'recorded' AND record_id = ? ORDER BY id",
+                (record_id,),
+            )
+        }
+    for q, col in EVAL_FIELDS.items():
+        if q in flagged:
+            a = recorded.get(f"{record_id}:{q}")
+            if not a:
+                raise changed
+            now = normalize_answer(a["final_answer"] or a["first_answer"])
+        else:
+            now = normalize_answer(current.get(col))
+        if now != normalize_answer(answers.get(q)):
+            raise changed
+
+
+class AnswersChanged(ReviewError):
+    def __init__(self) -> None:
+        super().__init__("answers_changed", "Its answers changed since last night; tonight’s run will prepare it again.", 409)
 
 
 def _lock_id(record_id: str) -> str:
@@ -347,11 +395,13 @@ def approve(me: Person, record_id: str, body: dict[str, Any]) -> dict[str, Any]:
     status = current.get("Review Status")
     if status != "Pending Review":
         raise ReviewError("not_pending", f"Its Pending row now says {status or 'nothing'}, so nothing was changed.", 409)
-    texts = _texts(held, body)
-    problems = _check_all(held, texts, _source_text(record_id, current))
-    if any(problems.values()):
-        return {"approved": False, "problems": problems, "pass": False}
     answers = {q: ((held.get("explanations") or {}).get(q) or {}).get("answer") for q, _l in QUESTIONS}
+    _answers_still_current(record_id, answers, current)
+    texts = _texts(held, body)
+    source, saved_page = _source_text(record_id, current)
+    problems = _check_all(held, texts, source)
+    if any(problems.values()):
+        return {"approved": False, "problems": problems, "pass": False, "savedPage": saved_page}
     fields, notes = _closing_fields()({"final": answers, "reviewed": {}}, {q: {"explanation": t} for q, t in texts.items()}, current)
     fields.update({"Flags open": 0, "Review Status": "Approved"})
     if not (_fixture() and not os.getenv("NIGHTLY_VOTE_DIR")):
@@ -368,7 +418,7 @@ def approve(me: Person, record_id: str, body: dict[str, Any]) -> dict[str, Any]:
             (night, record_id, me.id, short_name(me.name, me.email), json.dumps({"explanations": texts, "removed_sentences": notes.get("removed_sentences")}), iso()),
         )
     waves.clear_cache()
-    return {"approved": True, "problems": problems, "pass": True, "removedSentences": notes.get("removed_sentences") or []}
+    return {"approved": True, "problems": problems, "pass": True, "savedPage": saved_page, "removedSentences": notes.get("removed_sentences") or []}
 
 
 def _write_backup(record: dict[str, Any]) -> None:
@@ -402,9 +452,9 @@ def try_again(me: Person, record_id: str) -> dict[str, Any]:
 
 
 def undo_try_again(me: Person, record_id: str) -> dict[str, Any]:
-    """Take a "try again" back before the night applies it: a ``cancel`` request (eval session,
-    893d837). The job reads requests when it starts (about 3:30); a cancel after that does
-    nothing, which the next night's results show (requests_applied, took_back false)."""
+    """Take a "try again" back before a night reads it: a ``cancel`` request (eval session,
+    893d837). ``request_taken`` (517e299) says when a night has already read it, whether that
+    night finished or is still running."""
     with connect() as conn:
         act = conn.execute(
             "SELECT id, detail FROM nightly_actions WHERE record_id = ? AND action = 'try_again' ORDER BY id DESC", (record_id,)
@@ -414,8 +464,8 @@ def undo_try_again(me: Person, record_id: str) -> dict[str, Any]:
     request_id = (json.loads(act[1] or "{}") or {}).get("request_id") or ""
     if request_id:
         ns = _ns()
-        if request_id in (ns.load_state().get("requests_done") or {}):
-            raise ReviewError("taken", "Tonight’s run already took it; its failure count was reset.", 409)
+        if ns.request_taken(request_id):
+            raise ReviewError("taken", "Tonight’s run already took it; its failure count resets.", 409)
         ns.append_request("cancel", record_id, by=me.email, cancels=request_id, note="Undo (review portal)")
     with transaction() as conn:
         conn.execute("DELETE FROM nightly_actions WHERE id = ?", (act[0],))

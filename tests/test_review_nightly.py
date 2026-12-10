@@ -83,10 +83,18 @@ def live(monkeypatch, review_env, tmp_path):  # noqa: F811
     night = nightly._fixture_night()
     monkeypatch.setenv("NIGHTLY_VOTE_DIR", str(tmp_path / "nightly"))
     (tmp_path / "nightly" / "nightly_vote_results.json").write_text(json.dumps(night))
+    from eval_pipeline import EVAL_FIELDS
+
     fake = FakeAirtable()
-    fake.pending_table.records[HR]["fields"].update({"Summary": "A task force. Wrong sentence.", "Needs check": '• Summary sentence to confirm: "Wrong sentence." (a source says otherwise, checker)', "Flags open": 2})
+    answers = {col: night["wave"]["held"][0]["explanations"][q]["answer"] for q, col in EVAL_FIELDS.items()}
+    fake.pending_table.records[HR]["fields"].update(
+        {"Summary": "A task force. Wrong sentence.", "Needs check": '• Summary sentence to confirm: "Wrong sentence." (a source says otherwise, checker)', "Flags open": 2, **answers}
+    )
     monkeypatch.setattr(nightly, "_client", lambda: fake)
-    monkeypatch.setattr(nightly, "_source_text", lambda rid, current: _BILLS[HR]["text"])
+    # The text last night's explanation pass checked, as the job keeps it for held rows.
+    texts = tmp_path / "nightly" / "nightly_vote_texts"
+    texts.mkdir()
+    (texts / f"{HR}.json").write_text(json.dumps({"primary": _BILLS[HR]["text"], "related": ""}))
     return fake
 
 
@@ -174,5 +182,66 @@ def test_undo_after_the_night_took_it_says_so(client, live, tmp_path):  # noqa: 
     client.post("/api/review/nightly/recFixtureS336/try-again", headers=H)
     req = json.loads((tmp_path / "nightly" / "nightly_vote_requests.jsonl").read_text().splitlines()[0])
     (tmp_path / "nightly" / "nightly_vote_state.json").write_text(json.dumps({"requests_done": {req["id"]: "2026-12-11"}}))
+    resp = client.post("/api/review/nightly/recFixtureS336/try-again/undo", headers=H)
+    assert resp.status_code == 409 and "already took it" in resp.get_json()["message"]
+
+
+def test_approve_checks_against_the_nights_text_including_related_context(client, live, tmp_path):  # noqa: F811
+    from review.fixtures import _BILLS
+
+    _setup(client)
+    related = "The Hawaii State Legislature receives the report of its findings and recommendations every year."
+    (tmp_path / "nightly" / "nightly_vote_texts" / f"{HR}.json").write_text(json.dumps({"primary": _BILLS[HR]["text"], "related": related}))
+    mech = "Yes. The task force's work goes on record: the legislature 'receives the report of its findings and recommendations' each year. It is Yes because the results are published."
+    r = client.post(f"/api/review/nightly/{HR}/recheck", json={"explanations": {**FIXED, "mechanisms": mech}}, headers=H).get_json()
+    assert r["problems"]["mechanisms"] == [] and r["savedPage"] is False
+
+
+def test_without_the_nights_text_the_check_says_it_used_the_saved_page(client, live, tmp_path, monkeypatch):  # noqa: F811
+    from review import waves
+
+    _setup(client)
+    (tmp_path / "nightly" / "nightly_vote_texts" / f"{HR}.json").unlink()
+    live.pending_table.records[HR]["fields"].update({"Bill Overview (Link)": "https://example.org/hr136", "Bill Text": "https://example.org/hr136.pdf"})
+    seen = []
+    monkeypatch.setattr(waves, "_saved_text", lambda urls: seen.append(urls) or "")
+    r = client.post(f"/api/review/nightly/{HR}/recheck", json={"explanations": FIXED}, headers=H).get_json()
+    assert r["savedPage"] is True
+    assert seen[0] == ["https://example.org/hr136", "", "https://example.org/hr136.pdf"]  # the job's link order
+
+
+def test_approve_refuses_when_an_answer_changed_since_the_night(client, live):  # noqa: F811
+    _setup(client)
+    live.pending_table.records[HR]["fields"]["Gender Inclusive Language?"] = "No"
+    resp = client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": FIXED}, headers=H)
+    assert resp.status_code == 409 and "answers changed since last night" in resp.get_json()["message"]
+    assert live.writes == []
+
+
+def test_approve_needs_a_recorded_portal_answer_for_each_flagged_question(client, live):  # noqa: F811
+    from review.db import iso, transaction
+
+    _setup(client)
+    f = live.pending_table.records[HR]["fields"]
+    f["Needs check"] = "• Indigenous Representation Required? proposed Yes (A Yes; B Somewhat)"
+    f["Indigenous Representation Required?"] = "Yes"  # the row still holds the draft
+    resp = client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": FIXED}, headers=H)
+    assert resp.status_code == 409  # no recorded answer for the flagged question
+    with transaction() as conn:
+        pid = conn.execute("SELECT id FROM people WHERE email = 'maya@example.com'").fetchone()[0]
+        conn.execute(
+            "INSERT INTO answers(item_id, wave, record_id, person_id, first_answer, final_answer, status, settled, created_at, updated_at) "
+            "VALUES (?, 'indigenous_representation', ?, ?, 'Yes', 'Somewhat', 'recorded', 'changed', ?, ?)",
+            (f"{HR}:indigenous_representation", HR, pid, iso(), iso()),
+        )
+    r = client.post(f"/api/review/nightly/{HR}/approve", json={"explanations": FIXED}, headers=H).get_json()
+    assert r["approved"] is True
+
+
+def test_undo_is_refused_once_a_running_night_read_the_request(client, live, tmp_path):  # noqa: F811
+    _setup(client)
+    client.post("/api/review/nightly/recFixtureS336/try-again", headers=H)
+    req = json.loads((tmp_path / "nightly" / "nightly_vote_requests.jsonl").read_text().splitlines()[0])
+    (tmp_path / "nightly" / "nightly_vote_started.json").write_text(json.dumps({"requests_seen": [req["id"]]}))
     resp = client.post("/api/review/nightly/recFixtureS336/try-again/undo", headers=H)
     assert resp.status_code == 409 and "already took it" in resp.get_json()["message"]

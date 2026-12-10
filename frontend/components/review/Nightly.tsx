@@ -46,6 +46,7 @@ function ExplanationCard({ e, houseStyle, onChanged }: { e: NightlyExplanation; 
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<"fail" | "ok" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [savedPage, setSavedPage] = useState(false);
   const editing = Object.keys(texts).length > 0;
   const problemsOf = (field: string, fallback: string[]) => (problems ? problems[field] ?? [] : fallback);
   const failing = e.questions.filter((q) => q.failing);
@@ -58,6 +59,7 @@ function ExplanationCard({ e, houseStyle, onChanged }: { e: NightlyExplanation; 
     try {
       const r = await reviewApi.nightlyApprove(e.recordId, texts);
       setProblems(r.problems);
+      setSavedPage(!!r.savedPage);
       setResult(r.approved ? "ok" : "fail");
       if (r.approved) await onChanged();
     } catch (err) {
@@ -162,6 +164,11 @@ function ExplanationCard({ e, houseStyle, onChanged }: { e: NightlyExplanation; 
           {error ? (
             <p role="alert" className="m-0 text-[length:var(--text-body-md)] font-semibold leading-6 text-review-yellow">
               {error}
+            </p>
+          ) : null}
+          {savedPage && result === "fail" ? (
+            <p className="m-0 text-[13px] leading-[22px] text-muted">
+              Quotes were checked against the saved page: last night’s text wasn’t kept for this document. A quote from a linked page can show as missing.
             </p>
           ) : null}
           <p className="m-0 text-[13px] leading-[22px] text-muted">Approving re-runs the nightly job’s own checks, then sets Review Status to Approved and Flags open to 0.</p>
