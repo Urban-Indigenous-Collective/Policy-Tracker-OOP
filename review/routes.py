@@ -10,7 +10,7 @@ from typing import Any, Callable
 import jwt
 from flask import Blueprint, Response, g, jsonify, make_response, redirect, request
 
-from review import airtable_answers, config, flags, google_oauth, model, people, proposals, service
+from review import airtable_answers, config, details, flags, google_oauth, model, people, proposals, service
 from review import auth as A
 from review import emails
 from review.db import connect, init, transaction
@@ -433,6 +433,21 @@ def answer_undo(answer_id: int):
     out = service.undo(g.me, answer_id)
     airtable_answers.mark_changed(answer_id)
     return jsonify(out)
+
+
+# --- details (G2) ----------------------------------------------------------------------
+
+
+@bp.get("/items/<path:item_id>/details")
+@signed_in()
+def item_details(item_id: str):
+    return jsonify(details.get(g.me, item_id))
+
+
+@bp.post("/items/<path:item_id>/details")
+@signed_in()
+def item_details_save(item_id: str):
+    return jsonify(details.save(g.me, item_id, _body()))
 
 
 # --- doesn't belong (G1) ---------------------------------------------------------------

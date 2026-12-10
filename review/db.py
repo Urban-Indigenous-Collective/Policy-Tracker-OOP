@@ -184,6 +184,19 @@ CREATE TABLE IF NOT EXISTS flags (
 );
 CREATE INDEX IF NOT EXISTS idx_flags_record ON flags(record_id, status);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_flags_active ON flags(record_id) WHERE status IN ('waiting', 'deciding', 'approved');
+
+-- Edits to a document's details (G2): State, Name, Categories, Summary, source link. Each
+-- row keeps the Pending row's values before and after, so any edit can be traced or undone.
+CREATE TABLE IF NOT EXISTS detail_edits (
+    id INTEGER PRIMARY KEY,
+    record_id TEXT NOT NULL,
+    person_id INTEGER REFERENCES people(id),
+    person_name TEXT NOT NULL DEFAULT '',
+    before TEXT NOT NULL DEFAULT '{}',
+    after TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_detail_edits_record ON detail_edits(record_id, id);
 """
 
 _init_lock = threading.Lock()

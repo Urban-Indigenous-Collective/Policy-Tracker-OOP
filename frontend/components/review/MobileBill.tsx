@@ -6,6 +6,7 @@ import { OfflineBox, billStatusText } from "@/components/review/DesktopBill";
 import { DocumentText } from "@/components/review/DocumentText";
 import { ProposalSent, ProposeForm } from "@/components/review/ProposeForm";
 import { ReviewWater } from "@/components/review/ReviewWater";
+import { DetailsSheetBody } from "@/components/review/DetailsCard";
 import { FlagLink, FlagPanel } from "@/components/review/FlagDocument";
 import { useReviewSession } from "@/components/review/ReviewSession";
 import { Bubble, CheckingLoader, ChoiceButtons, QuoteText, TierPill } from "@/components/review/ui";
@@ -56,6 +57,7 @@ export function MobileBill({
   const [proposing, setProposing] = useState<"idle" | "form" | "sent">("idle");
   const [reply, setReply] = useState("");
   const [flagging, setFlagging] = useState(false);
+  const [details, setDetails] = useState<"closed" | "read" | "edit">("closed");
   const { me } = useReviewSession();
   const drag = useRef<{ y0: number; t0: number; moved: boolean; id: number; el: Element } | null>(null);
   const dragged = useRef(false);
@@ -88,9 +90,14 @@ export function MobileBill({
       <header className="relative z-[1] flex shrink-0 flex-col gap-2.5 border-b border-review-divider bg-background px-5 pb-3.5 pt-4">
         <div className="flex items-center justify-between gap-3">
           <span className="text-[length:var(--text-review-label-mobile)] font-bold uppercase tracking-[2.5px] text-accent">{d.rule.short}</span>
-          <button type="button" onClick={() => setRuleOpen(true)} className="uic-review-chip !min-h-8 !px-3.5 !text-[length:var(--text-review-label-mobile)] !font-bold !tracking-[2px]">
-            RULE
-          </button>
+          <span className="flex gap-2">
+            <button type="button" onClick={() => setDetails("read")} className="uic-review-chip !min-h-8 !px-3.5 !text-[length:var(--text-review-label-mobile)] !font-bold !tracking-[2px]">
+              DETAILS
+            </button>
+            <button type="button" onClick={() => setRuleOpen(true)} className="uic-review-chip !min-h-8 !px-3.5 !text-[length:var(--text-review-label-mobile)] !font-bold !tracking-[2px]">
+              RULE
+            </button>
+          </span>
         </div>
         <div className="flex items-baseline justify-between gap-3">
           <div className="flex min-w-0 items-baseline gap-3">
@@ -314,7 +321,25 @@ export function MobileBill({
         <div className="absolute inset-0 z-[5] flex flex-col justify-end bg-[rgb(0_0_0/0.35)]" onClick={(e) => e.target === e.currentTarget && setFlagging(false)}>
           <div role="dialog" aria-modal="true" aria-label="This document doesn’t belong" className="uic-review-glass flex max-h-[85%] flex-col gap-4 overflow-y-auto rounded-t-[var(--radius-review-card)] !border-b-0 px-[22px] pb-[34px] pt-3 shadow-[0_-12px_32px_rgba(0,0,0,0.35)]">
             <div aria-hidden="true" className="h-1 w-10 self-center rounded-sm bg-[rgb(255_255_255/0.25)]" />
-            <FlagPanel compact isManager={me.isRuleManager} onSend={c.flag} onCancel={() => setFlagging(false)} />
+            <FlagPanel
+              compact
+              isManager={me.isRuleManager}
+              onSend={c.flag}
+              onCancel={() => setFlagging(false)}
+              onOpenDetails={() => {
+                setFlagging(false);
+                setDetails("edit");
+              }}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {details !== "closed" ? (
+        <div className="absolute inset-0 z-[5] flex flex-col justify-end bg-[rgb(0_0_0/0.35)]" onClick={(e) => e.target === e.currentTarget && setDetails("closed")}>
+          <div role="dialog" aria-modal="true" aria-label="Details" className="uic-review-glass flex max-h-[85%] flex-col gap-4 overflow-y-auto rounded-t-[var(--radius-review-card)] !border-b-0 px-[22px] pb-[34px] pt-3 shadow-[0_-12px_32px_rgba(0,0,0,0.35)]">
+            <div aria-hidden="true" className="h-1 w-10 self-center rounded-sm bg-[rgb(255_255_255/0.25)]" />
+            <DetailsSheetBody itemId={d.itemId} billId={d.billId} meShort={me.shortName} startEditing={details === "edit"} onClose={() => setDetails("closed")} />
           </div>
         </div>
       ) : null}

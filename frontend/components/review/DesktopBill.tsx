@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { DetailsCard } from "@/components/review/DetailsCard";
 import { DocumentText } from "@/components/review/DocumentText";
 import { FlagLink, FlagPanel } from "@/components/review/FlagDocument";
 import { ProposalSent, ProposeForm } from "@/components/review/ProposeForm";
@@ -84,6 +85,8 @@ export function DesktopBill({
   const [reply, setReply] = useState("");
   const [query, setQuery] = useState("");
   const [flagging, setFlagging] = useState(false);
+  // "Wrong or dead source" opens the Details card for editing (remounts it in edit mode).
+  const [detailsEdit, setDetailsEdit] = useState(0);
   const { me } = useReviewSession();
   useBillKeys(c, d.quotes.length, active, setActive, !flagging);
 
@@ -125,7 +128,18 @@ export function DesktopBill({
             {c.stage === "answer" && !flagging ? <FlagLink onOpen={() => setFlagging(true)} /> : null}
           </div>
 
-          {flagging ? <FlagPanel isManager={me.isRuleManager} onSend={c.flag} onCancel={() => setFlagging(false)} /> : null}
+          {flagging ? (
+            <FlagPanel
+              isManager={me.isRuleManager}
+              onSend={c.flag}
+              onCancel={() => setFlagging(false)}
+              onOpenDetails={() => {
+                setFlagging(false);
+                setDetailsEdit((n) => n + 1);
+                window.setTimeout(() => document.getElementById("details")?.scrollIntoView({ block: "start", behavior: "smooth" }), 50);
+              }}
+            />
+          ) : null}
 
           <div id="this-wave-rule" className="flex scroll-mt-6 flex-col gap-[22px] rounded-[var(--radius-review-panel)] border border-review-card-border px-8 py-7">
             <div className="flex items-center justify-between gap-4">
@@ -305,9 +319,14 @@ export function DesktopBill({
           ) : null}
         </section>
 
+        {/* Details above the document; the column stretches to the row so the document still sticks. */}
+        <div className="flex min-w-0 flex-[1.15_1_560px] flex-col gap-6 self-stretch">
+        <div id="details" className="scroll-mt-6">
+          <DetailsCard key={`${d.itemId}-${detailsEdit}`} itemId={d.itemId} meShort={me.shortName} startEditing={detailsEdit > 0} onSaved={() => void c.reload()} />
+        </div>
         <aside
           aria-label="Full document"
-          className="flex h-[960px] max-h-[calc(100vh-48px)] min-w-0 flex-[1.15_1_560px] flex-col overflow-hidden rounded-[var(--radius-review-card)] border border-review-card-border bg-[rgb(0_0_0/0.9)] lg:sticky lg:top-6"
+          className="flex h-[960px] max-h-[calc(100vh-48px)] min-w-0 flex-col overflow-hidden rounded-[var(--radius-review-card)] border border-review-card-border bg-[rgb(0_0_0/0.9)] lg:sticky lg:top-6"
         >
           <div className="h-[3px] shrink-0 bg-accent" />
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-review-divider py-4 pl-6 pr-5">
@@ -342,6 +361,7 @@ export function DesktopBill({
             )}
           </div>
         </aside>
+        </div>
       </main>
     </div>
   );

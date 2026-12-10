@@ -202,6 +202,22 @@ export type ProposalQueue = {
   decidedCount: number;
 };
 
+/** A document's details beyond the six answers (G2), as the Pending row has them. */
+export type Details = {
+  recordId: string;
+  state: string;
+  stateText: string;
+  name: string;
+  categories: string[];
+  otherCategories: string[];
+  summary: string;
+  link: string;
+  states: { code: string; name: string }[];
+  categoryChoices: string[];
+  lastEdit: { by: string; at: string } | null;
+  changed?: string[];
+};
+
 export type FlagReason = "notmmip" | "dup" | "notpolicy";
 
 /** A document flagged as not belonging, as the person who has it open sees it. */
@@ -351,6 +367,9 @@ export const reviewApi = {
   flag: (itemId: string, body: { reason: FlagReason; keep: string; note: string }) =>
     call<Flag>(`/items/${enc(itemId)}/flag`, { method: "POST", body }),
   flags: () => call<FlagQueue>("/flags"),
+  details: (itemId: string) => call<Details>(`/items/${enc(itemId)}/details`),
+  saveDetails: (itemId: string, body: { state: string; name: string; categories: string[]; summary: string; link: string }) =>
+    call<Details>(`/items/${enc(itemId)}/details`, { method: "POST", body }),
   decideFlag: (id: number, decision: "approve" | "decline") => call<Flag>(`/flags/${id}/decide`, { method: "POST", body: { decision } }),
   undoFlag: (id: number) => call<Flag>(`/flags/${id}/undo`, { method: "POST" }),
 

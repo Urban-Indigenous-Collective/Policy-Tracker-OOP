@@ -190,9 +190,12 @@ def items_from_record(record: dict[str, Any], text: str | None = None) -> list[d
     flags = parse_needs_check(str(fields.get("Needs check") or ""))
     if not flags:
         return []
-    link = str(fields.get("Bill Text") or fields.get("Bill Overview") or "")
+    # Pending names these "Name" and "Bill Overview (Link)"; "Title" and "Bill Overview" are the
+    # older names, kept as fallbacks.
+    overview = str(fields.get("Bill Overview (Link)") or fields.get("Bill Overview") or "")
+    link = str(fields.get("Bill Text") or overview)
     if text is None:
-        text = _saved_text([str(fields.get("Bill Text") or ""), str(fields.get("Bill Overview") or "")])
+        text = _saved_text([str(fields.get("Bill Text") or ""), overview])
     out = []
     for field, flag in flags.items():
         quotes = [focus_quote(q, text) for q in flag["quotes"][:4]]
@@ -202,11 +205,11 @@ def items_from_record(record: dict[str, Any], text: str | None = None) -> list[d
                 "itemId": f"{record['id']}:{field}",
                 "recordId": record["id"],
                 "wave": field,
-                "billId": str(fields.get("Bill Number") or fields.get("Title") or record["id"]).strip(),
+                "billId": str(fields.get("Bill Number") or record["id"]).strip(),
                 "place": _place(fields),
-                "title": str(fields.get("Title") or "").strip(),
+                "title": str(fields.get("Name") or fields.get("Title") or "").strip(),
                 "draft": draft,
-                "link": link or str(fields.get("Bill Overview") or ""),
+                "link": link,
                 "docMeta": str(fields.get("Status") or "").strip(),
                 "quotes": quotes,
                 "text": text,
