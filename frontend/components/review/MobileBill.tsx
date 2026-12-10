@@ -121,6 +121,12 @@ export function MobileBill({
         aria-label="Bill"
         className={`uic-review-frost relative z-[1] flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-[22px] text-[length:var(--text-review-field)] leading-[26px] text-foreground-muted ${closed ? "pb-[120px]" : "pb-[380px]"}`}
       >
+        {d.sentBack ? (
+          <div className="flex flex-col gap-2 rounded-[18px] border border-review-yellow/60 px-4 py-3.5">
+            <span className="text-[10px] font-bold tracking-[2.5px] text-review-yellow">SENT BACK FROM THE SITE · {d.sentBack.by.toUpperCase()}</span>
+            <p className="m-0 text-[length:var(--text-body-md)] leading-[23px] text-foreground">“{d.sentBack.note}”</p>
+          </div>
+        ) : null}
         <section id="quotes" aria-label="Focus quotes" className="flex scroll-mt-3 flex-col gap-1.5 pt-1.5">
           <span className="mb-1.5 text-[10px] font-bold tracking-[2.5px] text-muted">FOCUS QUOTES</span>
           {d.quotes.map((q, i) => (

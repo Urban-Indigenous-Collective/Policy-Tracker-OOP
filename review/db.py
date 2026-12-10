@@ -250,6 +250,9 @@ CREATE TABLE IF NOT EXISTS published_marks (
     person_name TEXT NOT NULL DEFAULT '',
     before_status TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
+    url TEXT NOT NULL DEFAULT '',
+    pending_id TEXT NOT NULL DEFAULT '',
+    request_id TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_published_marks ON published_marks(record_key, action);
@@ -293,6 +296,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE answers ADD COLUMN airtable_attempts INTEGER NOT NULL DEFAULT 0")
     if "airtable_next_try" not in ans_cols:
         conn.execute("ALTER TABLE answers ADD COLUMN airtable_next_try TEXT")
+    pm_cols = {r[1] for r in conn.execute("PRAGMA table_info(published_marks)")}
+    for col in ("url", "pending_id", "request_id"):  # G5 follow-up: the row it came back as, and its Review now
+        if pm_cols and col not in pm_cols:
+            conn.execute(f"ALTER TABLE published_marks ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     audit_cols = {r[1] for r in conn.execute("PRAGMA table_info(audit_log)")}
     for col, ddl in (
         ("ref", "TEXT NOT NULL DEFAULT ''"), ("night", "TEXT NOT NULL DEFAULT ''"), ("backup", "TEXT NOT NULL DEFAULT ''"),

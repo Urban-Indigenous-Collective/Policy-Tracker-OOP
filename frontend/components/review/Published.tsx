@@ -136,7 +136,7 @@ function PublishedCard({ it, me, onChanged }: { it: PublishedItem; me: string; o
       {it.status === "sent_back" || it.sentBackBy ? (
         <div role="status" className="flex flex-wrap items-center gap-3.5">
           <span className="inline-flex rounded-full border border-review-yellow px-[15px] py-0.5 text-label-xs font-semibold text-review-yellow">Sent back by {byMe(it.sentBackBy) || "a reviewer"}</span>
-          <span className="text-[length:var(--text-body-md)] text-muted">Back in a wave after tonight’s run.</span>
+          <span className="text-[length:var(--text-body-md)] text-muted">Back in a wave after the next approval sync and nightly run, as a full review with your note.</span>
           {it.sentBackBy === me && it.liveId ? (
             <button type="button" onClick={() => void act(() => reviewApi.sendBackUndo(it.liveId))} className={CHIP}>
               Undo
@@ -218,7 +218,7 @@ function SendBackAny({ startId }: { startId: string | null }) {
         {error ? <p className="m-0 text-body-sm font-semibold text-review-yellow">{error}</p> : null}
         {open && !hits?.some((h) => h.liveId === open) ? (
           done.includes(open) ? (
-            <p role="status" className="m-0 text-[length:var(--text-body-md)] font-semibold text-review-mint">Sent back. It’s in a wave after tonight’s run.</p>
+            <p role="status" className="m-0 text-[length:var(--text-body-md)] font-semibold text-review-mint">Sent back. It’s in a wave after the next approval sync and nightly run.</p>
           ) : (
             <SendBackForm liveId={open} onCancel={() => setOpen(null)} onDone={async () => setDone((d) => [...d, open])} />
           )

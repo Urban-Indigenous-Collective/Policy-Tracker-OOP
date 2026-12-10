@@ -120,6 +120,12 @@ def _loop() -> None:
         except Exception:  # noqa: BLE001
             logger.exception("review: Airtable answer sync loop error")
         try:
+            from review import published
+
+            published.follow_up_send_backs()  # G5: sent-back rows get their Review now
+        except Exception:  # noqa: BLE001
+            logger.exception("review: send-back follow-up error")
+        try:
             audit.sync_once()  # the "Review Actions" trail (G7), same switch
         except Exception:  # noqa: BLE001
             logger.exception("review: Airtable action sync loop error")

@@ -124,3 +124,35 @@ def test_an_approval_not_yet_synced_is_read_from_pending(client, live, tmp_path)
     (tmp_path / "nightly_vote_results.json").write_text(json.dumps({"night": "n", "wave": {"approved": [{"record_id": "recFixtureHR136", "url": ""}]}}))
     (item,) = client.get("/api/review/published").get_json()["items"]
     assert item["status"] == "awaiting_sync" and item["liveId"] == ""
+
+
+def test_a_sent_back_record_gets_one_review_now_with_the_note_once_it_is_back_in_pending(client, live, tmp_path):  # noqa: F811
+    from review import published
+
+    _setup(client)
+    client.post("/api/review/live/recLive1/send-back", json={"note": "Answers predate the Dec 8 rulings."}, headers=H)
+    # Before the approval sync moves it, nothing is filed.
+    assert published.follow_up_send_backs() == 0
+    # The sync moved it: a new Pending row with the same link, waiting for review.
+    live.pending_table.records["recBack1"] = {"id": "recBack1", "fields": {"Bill Overview (Link)": "https://example.org/pr-0301", "Review Status": "Pending Review", "Bill Number": "PR-0301"}}
+    live.find_by_url = lambda table, url, field="Bill Overview (Link)": next((r for r in table.records.values() if r["fields"].get(field) == url), None)
+    assert published.follow_up_send_backs() == 1
+    assert published.follow_up_send_backs() == 0  # once
+    lines = [json.loads(x) for x in (tmp_path / "nightly_vote_requests.jsonl").read_text().splitlines()]
+    assert [(x["action"], x["record_id"]) for x in lines] == [("review_now", "recBack1")]
+    assert lines[0]["note"] == "Sent back: Answers predate the Dec 8 rulings." and lines[0]["by"] == "maya@example.com"
+    assert published.sent_back_note("recBack1") == {"by": "Maya R.", "note": "Answers predate the Dec 8 rulings.", "at": published.sent_back_note("recBack1")["at"]}
+
+
+def test_the_bill_screen_shows_why_it_was_sent_back(client, review_env):  # noqa: F811
+    from review.db import iso, transaction
+
+    _setup(client)
+    with transaction() as conn:
+        conn.execute(
+            "INSERT INTO published_marks(record_key, live_id, action, person_name, note, url, pending_id, request_id, created_at) "
+            "VALUES ('x', 'recLive1', 'send_back', 'Sutton R.', 'Wrong state.', 'u', 'recFixtureHR136', 'r1', ?)",
+            (iso(),),
+        )
+    d = client.post("/api/review/items/recFixtureHR136:indigenous_representation/open", headers=H).get_json()
+    assert d["sentBack"]["by"] == "Sutton R." and d["sentBack"]["note"] == "Wrong state."

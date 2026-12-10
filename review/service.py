@@ -367,6 +367,12 @@ def wave_detail(me: Person, wave: str, *, skip: list[str] | None = None, again: 
     }
 
 
+def _sent_back(record_id: str) -> dict[str, Any] | None:
+    from review import published
+
+    return published.sent_back_note(record_id)
+
+
 def item_detail(me: Person, item_id: str) -> dict[str, Any]:
     it = waves.item_by_id(item_id)
     if not it:
@@ -398,6 +404,7 @@ def item_detail(me: Person, item_id: str) -> dict[str, Any]:
         "sweep": {"words": lines["words"], "lines": [{k: x[k] for k in ("n", "pre", "mark", "post", "tag")} for x in lines["lines"]], "total": lines["total"]},
         "hasText": bool(it.get("text")),
         "related": it.get("related"),
+        "sentBack": _sent_back(it["recordId"]),
         "rule": rule,
         "lockedBy": lock["lockedBy"],
         "segments": [_item_card(x, cur.get(x["itemId"]), me, i)["state"] for i, x in enumerate(items)],

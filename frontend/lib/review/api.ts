@@ -138,6 +138,8 @@ export type ItemDetail = {
   blocks: DocBlock[];
   hasText: boolean;
   related: Related | null;
+  /** Sent back from the site (G5): the reviewer's note is why it's up for review. */
+  sentBack: { by: string; note: string; at: string } | null;
   sweep: Sweep;
   rule: Rule;
   lockedBy: { name: string; initials: string } | null;

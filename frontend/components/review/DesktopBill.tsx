@@ -130,6 +130,13 @@ export function DesktopBill({
             {c.stage === "answer" && !flagging ? <FlagLink onOpen={() => setFlagging(true)} /> : null}
           </div>
 
+          {d.sentBack ? (
+            <div className="flex flex-col gap-2.5 rounded-[var(--radius-review-panel)] border border-review-yellow/60 px-8 py-6">
+              <span className="text-label-xs font-bold tracking-label text-review-yellow">SENT BACK FROM THE SITE · {d.sentBack.by.toUpperCase()}</span>
+              <p className="m-0 text-[length:var(--text-body-md)] leading-6">“{d.sentBack.note}”</p>
+            </div>
+          ) : null}
+
           {flagging ? (
             <FlagPanel
               isManager={me.isRuleManager}

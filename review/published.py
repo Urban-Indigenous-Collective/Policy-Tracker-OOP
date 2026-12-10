@@ -7,7 +7,10 @@ right" is a local mark only.
 G5: any record on the site (Main v3) can be sent back: Review Status becomes "Send Back to
 Pending", after a backup. The approval sync then moves it to Pending, where the nightly job
 votes it again and puts it in a wave. Undo works while the row still says Send Back.
-Main v3 has no note field, so the note goes to the audit trail (G7).
+Main v3 has no note field, so the note goes to the audit trail (G7). Once the sync has moved
+it, the portal files a ``review_now`` for the new Pending row with the note (once), so the
+nightly job puts it in a wave as a full review even if every version agrees, and the bill
+screen shows the note as the reason.
 
 A live record is found by its source link (Bill Overview (Link)), the same key the approval sync
 uses; until the sync runs, an approved row is still in Pending under its record id.
@@ -131,6 +134,11 @@ def _find_live(client, url: str) -> dict[str, Any] | None:
 def published(me: Person) -> dict[str, Any]:
     from review.nightly import _results
 
+    try:
+        follow_up_send_backs()
+    except Exception:  # noqa: BLE001
+        logger.exception("review published: send-back follow-up failed")
+
     res = _results()
     night = res.get("night") or ""
     if _fixture():
@@ -238,12 +246,15 @@ def send_back(me: Person, live_id: str, note: str, key: str = "") -> dict[str, A
     note = " ".join((note or "").split())[:1000]
     if len(note) < 4:
         raise ReviewError("empty", "Say what’s wrong, so the next reviewer knows what to look at.")
-    backup, before_status, fields = "", "Live", {}
+    backup, before_status, fields, url = "", "Live", {}, ""
     if _fixture():
         fields = {"Name": "test bill", "Bill Number": live_id}
     else:
         record = _live_record(live_id)
         fields = record.get("fields") or {}
+        from eval_pipeline import record_url
+
+        url = record_url(fields)
         before_status = fields.get("Review Status") or ""
         if before_status == SEND_BACK:
             raise ReviewError("already", "It’s already on its way back to Pending.", 409)
@@ -259,9 +270,9 @@ def send_back(me: Person, live_id: str, note: str, key: str = "") -> dict[str, A
     who = short_name(me.name, me.email)
     with transaction() as conn:
         conn.execute(
-            "INSERT INTO published_marks(record_key, live_id, action, person_id, person_name, before_status, note, created_at) "
-            "VALUES (?, ?, 'send_back', ?, ?, ?, ?, ?)",
-            (key or live_id, live_id, me.id, who, before_status, note, iso()),
+            "INSERT INTO published_marks(record_key, live_id, action, person_id, person_name, before_status, note, url, created_at) "
+            "VALUES (?, ?, 'send_back', ?, ?, ?, ?, ?, ?)",
+            (key or live_id, live_id, me.id, who, before_status, note, url, iso()),
         )
         audit.log("send_back", record_id=live_id, person_id=me.id, person_name=who, person_email=me.email,
                   bill=str(fields.get("Bill Number") or ""), title=str(fields.get("Name") or ""), why=note,
@@ -289,3 +300,47 @@ def undo_send_back(me: Person, live_id: str, key: str = "") -> dict[str, Any]:
         audit.log("send_back_undone", record_id=live_id, person_id=me.id, person_name=short_name(me.name, me.email), person_email=me.email,
                   why="Took back the send-back", before={"Review Status": SEND_BACK}, after={"Review Status": mark["before_status"] or None}, conn=conn)
     return {"sentBack": False}
+
+
+# --- G5 follow-up: the reviewer's note reaches the nightly job ---------------------------
+
+
+def follow_up_send_backs() -> int:
+    """For each send-back the approval sync has moved to Pending, file one ``review_now`` for the
+    new Pending row with the reviewer's note, so it gets a full review even if every version
+    agrees. Returns how many were filed. Safe to call often; does nothing in fixture mode."""
+    if _fixture():
+        return 0
+    with connect() as conn:
+        open_ = rows(conn, "SELECT * FROM published_marks WHERE action = 'send_back' AND request_id = '' AND url != ''")
+    if not open_:
+        return 0
+    from airtable_fields import REVIEW_STATUS_PENDING
+    from review import nightly
+
+    client = _client()
+    filed = 0
+    for m in open_:
+        try:
+            pend = client.find_by_url(client.pending_table, m["url"])
+            if not pend or (pend.get("fields") or {}).get("Review Status") != REVIEW_STATUS_PENDING:
+                continue  # not moved yet
+            with connect() as conn:
+                email = conn.execute("SELECT email FROM people WHERE id = ?", (m["person_id"],)).fetchone()
+            req = nightly._ns().append_request("review_now", pend["id"], by=email[0] if email else "", note=f"Sent back: {m['note']}")
+            with transaction() as conn:
+                conn.execute("UPDATE published_marks SET pending_id = ?, request_id = ? WHERE id = ? AND request_id = ''", (pend["id"], req["id"], m["id"]))
+                audit.log("review_now", record_id=pend["id"], person_id=m["person_id"], person_name=m["person_name"], person_email=email[0] if email else "",
+                          bill=str((pend.get("fields") or {}).get("Bill Number") or ""), title=str((pend.get("fields") or {}).get("Name") or ""),
+                          why=f"Sent back from the site: {m['note']}", ref=f"request {req['id']}", conn=conn)
+            filed += 1
+        except Exception:  # noqa: BLE001 - try again on the next call
+            logger.exception("review published: send-back follow-up failed for mark %s", m["id"])
+    return filed
+
+
+def sent_back_note(record_id: str) -> dict[str, Any] | None:
+    """The reason a Pending row is up for review, when it came back from the site."""
+    with connect() as conn:
+        m = row(conn, "SELECT person_name, note, created_at FROM published_marks WHERE action = 'send_back' AND pending_id = ? ORDER BY id DESC", (record_id,))
+    return {"by": m["person_name"], "note": m["note"], "at": m["created_at"]} if m else None
