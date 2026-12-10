@@ -325,11 +325,21 @@ def follow_up_send_backs() -> int:
             pend = client.find_by_url(client.pending_table, m["url"])
             if not pend or (pend.get("fields") or {}).get("Review Status") != REVIEW_STATUS_PENDING:
                 continue  # not moved yet
-            with connect() as conn:
-                email = conn.execute("SELECT email FROM people WHERE id = ?", (m["person_id"],)).fetchone()
-            req = nightly._ns().append_request("review_now", pend["id"], by=email[0] if email else "", note=f"Sent back: {m['note']}")
+            # Claim the mark first, so two callers at once (the Published page, the sync loop)
+            # can't both file a request for it.
+            claim = f"claiming {iso()}"
             with transaction() as conn:
-                conn.execute("UPDATE published_marks SET pending_id = ?, request_id = ? WHERE id = ? AND request_id = ''", (pend["id"], req["id"], m["id"]))
+                if not conn.execute("UPDATE published_marks SET request_id = ? WHERE id = ? AND request_id = ''", (claim, m["id"])).rowcount:
+                    continue
+                email = conn.execute("SELECT email FROM people WHERE id = ?", (m["person_id"],)).fetchone()
+            try:
+                req = nightly._ns().append_request("review_now", pend["id"], by=email[0] if email else "", note=f"Sent back: {m['note']}")
+            except Exception:
+                with transaction() as conn:
+                    conn.execute("UPDATE published_marks SET request_id = '' WHERE id = ? AND request_id = ?", (m["id"], claim))
+                raise
+            with transaction() as conn:
+                conn.execute("UPDATE published_marks SET pending_id = ?, request_id = ? WHERE id = ? AND request_id = ?", (pend["id"], req["id"], m["id"], claim))
                 audit.log("review_now", record_id=pend["id"], person_id=m["person_id"], person_name=m["person_name"], person_email=email[0] if email else "",
                           bill=str((pend.get("fields") or {}).get("Bill Number") or ""), title=str((pend.get("fields") or {}).get("Name") or ""),
                           why=f"Sent back from the site: {m['note']}", ref=f"request {req['id']}", conn=conn)

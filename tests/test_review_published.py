@@ -156,3 +156,19 @@ def test_the_bill_screen_shows_why_it_was_sent_back(client, review_env):  # noqa
         )
     d = client.post("/api/review/items/recFixtureHR136:indigenous_representation/open", headers=H).get_json()
     assert d["sentBack"]["by"] == "Sutton R." and d["sentBack"]["note"] == "Wrong state."
+
+
+def test_a_follow_up_already_claimed_isnt_filed_twice(client, live, tmp_path):  # noqa: F811
+    from review import published
+    from review.db import connect, transaction
+
+    _setup(client)
+    client.post("/api/review/live/recLive1/send-back", json={"note": "Wrong state."}, headers=H)
+    live.pending_table.records["recBack1"] = {"id": "recBack1", "fields": {"Bill Overview (Link)": "https://example.org/pr-0301", "Review Status": "Pending Review"}}
+    live.find_by_url = lambda table, url, field="Bill Overview (Link)": next((r for r in table.records.values() if r["fields"].get(field) == url), None)
+    with transaction() as conn:  # another caller got there first
+        conn.execute("UPDATE published_marks SET request_id = 'claiming x'")
+    assert published.follow_up_send_backs() == 0
+    assert not (tmp_path / "nightly_vote_requests.jsonl").exists()
+    with connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM audit_log WHERE kind = 'review_now'").fetchone()[0] == 0
