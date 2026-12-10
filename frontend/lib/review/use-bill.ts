@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { reviewApi, ReviewApiError, type Answer, type ItemDetail, type LineTier, type Tier } from "@/lib/review/api";
+import { reviewApi, ReviewApiError, type Answer, type FlagReason, type ItemDetail, type LineTier, type SetAside, type Tier } from "@/lib/review/api";
 
 const HEARTBEAT_MS = 15_000;
 const JOB_POLL_MS = 1_500;
@@ -24,6 +24,9 @@ export function useBill(itemId: string | null) {
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Flagged as not belonging (G1), by you or by someone else while you had it open. */
+  const [aside, setAside] = useState<SetAside | null>(null);
+  const [flagError, setFlagError] = useState<string | null>(null);
   const openedRef = useRef<string | null>(null);
 
   const load = useCallback(async (id: string) => {
@@ -46,8 +49,21 @@ export function useBill(itemId: string | null) {
     setPick(null);
     setWhy("");
     setError(null);
+    setAside(null);
+    setFlagError(null);
     /* eslint-enable react-hooks/set-state-in-effect */
-    load(itemId).catch((e) => alive && setError(e instanceof Error ? e.message : "Couldn't open the bill."));
+    load(itemId).catch((e) => {
+      if (!alive) return;
+      // Someone flagged it before you got here: show who, not an error.
+      if (e instanceof ReviewApiError && e.code === "set_aside") {
+        reviewApi
+          .heartbeat(itemId)
+          .then((r) => (alive && r.setAside ? setAside(r.setAside) : setError(e.message)))
+          .catch(() => alive && setError(e.message));
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Couldn't open the bill.");
+    });
     const leave = () => {
       void reviewApi.leave(itemId).catch(() => undefined);
     };
@@ -65,9 +81,21 @@ export function useBill(itemId: string | null) {
     if (!itemId || !detail) return;
     const t = window.setInterval(() => {
       if (locked) {
-        void load(itemId).catch(() => undefined);
+        load(itemId).catch((e) => {
+          if (e instanceof ReviewApiError && e.code === "set_aside") {
+            reviewApi
+              .heartbeat(itemId)
+              .then((r) => r.setAside && setAside(r.setAside))
+              .catch(() => undefined);
+          }
+        });
       } else {
-        void reviewApi.heartbeat(itemId).catch(() => undefined);
+        reviewApi
+          .heartbeat(itemId)
+          .then((r) => {
+            if (r.setAside) setAside(r.setAside);
+          })
+          .catch(() => undefined);
       }
     }, HEARTBEAT_MS);
     return () => window.clearInterval(t);
@@ -164,9 +192,52 @@ export function useBill(itemId: string | null) {
     [itemId, answer, run],
   );
 
+  const flag = useCallback(
+    async (reason: FlagReason, keep: string, note: string): Promise<string | null> => {
+      if (!itemId) return "No bill open.";
+      try {
+        const f = await reviewApi.flag(itemId, { reason, keep, note });
+        setFlagError(null);
+        setAside({
+          flagId: f.id,
+          billId: f.billId,
+          title: f.title,
+          place: f.place,
+          by: f.by,
+          mine: true,
+          reason: f.reason,
+          reasonLabel: f.reasonLabel,
+          keep: f.keep,
+          status: f.status === "approved" ? "approved" : "waiting",
+          direct: f.direct,
+        });
+        return null;
+      } catch (e) {
+        return e instanceof Error ? e.message : "Something went wrong.";
+      }
+    },
+    [itemId],
+  );
+
+  const undoFlag = useCallback(async () => {
+    if (!aside || !itemId) return;
+    try {
+      await reviewApi.undoFlag(aside.flagId);
+      setAside(null);
+      setFlagError(null);
+      await load(itemId).catch(() => undefined);
+    } catch (e) {
+      setFlagError(e instanceof Error ? e.message : "Couldn’t undo it.");
+    }
+  }, [aside, itemId, load]);
+
   return {
     detail,
     answer,
+    aside,
+    flag,
+    undoFlag,
+    flagError,
     stage: stageOf(answer),
     pick,
     setPick: (t: Tier) => {

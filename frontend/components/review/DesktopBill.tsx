@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 
 import { DocumentText } from "@/components/review/DocumentText";
+import { FlagLink, FlagPanel } from "@/components/review/FlagDocument";
 import { ProposalSent, ProposeForm } from "@/components/review/ProposeForm";
+import { useReviewSession } from "@/components/review/ReviewSession";
 import { Bubble, CheckingLoader, ChoiceButtons, FoldedRule, Label, QuoteText, RuleOpenLines, Segments } from "@/components/review/ui";
 import type { ItemState, Tier } from "@/lib/review/api";
 import { doneText, type BillController } from "@/lib/review/use-bill";
@@ -81,7 +83,9 @@ export function DesktopBill({
   const [proposing, setProposing] = useState<"idle" | "form" | "sent">("idle");
   const [reply, setReply] = useState("");
   const [query, setQuery] = useState("");
-  useBillKeys(c, d.quotes.length, active, setActive, true);
+  const [flagging, setFlagging] = useState(false);
+  const { me } = useReviewSession();
+  useBillKeys(c, d.quotes.length, active, setActive, !flagging);
 
   const doneCount = base.filter((s) => s === "done").length + (c.stage === "done" && base[d.n - 1] !== "done" ? 1 : 0);
   const segments = base.map((s, i) => (i === d.n - 1 && c.stage === "done" ? "done" : s));
@@ -118,7 +122,10 @@ export function DesktopBill({
               <span className="uic-bill-number uic-review-bill-number text-accent">{d.billId}</span>
             </h2>
             <p className="m-0 max-w-[440px] text-[length:var(--text-review-intro)] font-medium leading-[var(--leading-review-intro)]">{d.title}</p>
+            {c.stage === "answer" && !flagging ? <FlagLink onOpen={() => setFlagging(true)} /> : null}
           </div>
+
+          {flagging ? <FlagPanel isManager={me.isRuleManager} onSend={c.flag} onCancel={() => setFlagging(false)} /> : null}
 
           <div id="this-wave-rule" className="flex scroll-mt-6 flex-col gap-[22px] rounded-[var(--radius-review-panel)] border border-review-card-border px-8 py-7">
             <div className="flex items-center justify-between gap-4">
@@ -176,7 +183,7 @@ export function DesktopBill({
             ))}
           </div>
 
-          {c.stage === "answer" ? (
+          {c.stage === "answer" && !flagging ? (
             <div className="uic-review-glass sticky bottom-6 z-[2] -mx-[22px] flex flex-col gap-5 rounded-[var(--radius-review-panel)] p-[22px]">
               <span className="text-label-xs font-bold tracking-label">YOUR ANSWER</span>
               <ChoiceButtons choices={d.rule.choices} value={c.pick} onPick={c.setPick} />

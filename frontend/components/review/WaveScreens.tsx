@@ -3,8 +3,10 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { FLAG_REASONS } from "@/components/review/FlagDocument";
+import { useReviewSession } from "@/components/review/ReviewSession";
 import { Label, ModelInfoNote, ModelInfoTip, RuleGrid } from "@/components/review/ui";
-import type { Rule, WaveSummary } from "@/lib/review/api";
+import { reviewApi, type FlagReason, type Rule, type WaveSummary } from "@/lib/review/api";
 
 const PAGE = "relative z-[1] mx-auto box-border max-w-[85rem] px-5 pb-[200px] pt-6 lg:px-10 lg:pt-20";
 const CARD = "uic-review-card box-border flex min-w-0 flex-col p-[var(--spacing-review-card-pad-mobile)] lg:p-[var(--spacing-review-card-pad)]";
@@ -166,6 +168,7 @@ const HOW_CLASS: Record<string, string> = {
   kept: "bg-foreground text-background",
   pending: "border border-review-yellow text-review-yellow",
   open: "border border-review-outline text-muted",
+  aside: "border border-review-yellow text-review-yellow",
 };
 
 const SHORT_HOW: Record<string, string> = {
@@ -174,10 +177,93 @@ const SHORT_HOW: Record<string, string> = {
   kept: "Kept",
   pending: "Pending",
   open: "Open",
+  aside: "Set aside",
 };
 
-export function WaveComplete({ summary, onNext, onAgain, onDone }: { summary: WaveSummary; onNext: () => void; onAgain: () => void; onDone: () => void }) {
+const GRID = "grid-cols-[160px_120px_minmax(0,1fr)_110px_110px_110px_220px_96px]";
+
+/** Flag a bill from the wave summary (G1): reasons, then send. Opens under its row. */
+function SummaryFlagRow({ billId, isManager, onSend, onClose }: { billId: string; isManager: boolean; onSend: (reason: FlagReason) => Promise<string | null>; onClose: () => void }) {
+  const [reason, setReason] = useState<FlagReason | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const send = async () => {
+    if (!reason || saving) return;
+    setSaving(true);
+    setError(null);
+    const err = await onSend(reason);
+    setSaving(false);
+    if (err) setError(err);
+  };
+  return (
+    <div className="flex flex-col gap-[18px] border-b border-[rgb(255_255_255/0.06)] px-7 pb-7 pt-6">
+      <span className="text-label-xs font-bold tracking-label text-review-yellow">FLAG {billId}: DOESN’T BELONG</span>
+      <div role="group" aria-label="Why it doesn’t belong" className="flex flex-wrap gap-2">
+        {FLAG_REASONS.filter(([v]) => v !== "source").map(([v, l]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={reason === v}
+            onClick={() => setReason(v as FlagReason)}
+            className={`uic-review-chip !min-h-[var(--height-review-chip)] !px-[18px] ${reason === v ? "!border-review-yellow !bg-review-yellow !text-background" : ""}`}
+          >
+            {l}
+          </button>
+        ))}
+      </div>
+      <p className="m-0 max-w-[720px] text-[length:var(--text-body-md)] leading-6 text-foreground-muted">
+        {isManager
+          ? "You’re a rule manager, so this removes it now: its Pending row is set to Rejected, and the next approval sync deletes it."
+          : "The rule managers get an email and a Slack message. It’s set aside, with its answer, until one of them decides."}
+      </p>
+      <div className="flex flex-wrap items-center gap-6">
+        <button type="button" disabled={!reason} aria-disabled={saving} onClick={send} className="uic-review-btn !px-8 !py-[15px]">
+          {saving ? (isManager ? "REMOVING…" : "SENDING…") : isManager ? "REMOVE IT" : "SEND TO RULE MANAGERS"}
+        </button>
+        <button type="button" onClick={onClose} className="min-h-11 text-body-sm font-semibold text-foreground underline underline-offset-4">
+          Cancel
+        </button>
+      </div>
+      {error ? (
+        <p role="alert" className="m-0 text-body-sm font-semibold leading-[22px] text-review-yellow">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function WaveComplete({ summary: given, onNext, onAgain, onDone }: { summary: WaveSummary; onNext: () => void; onAgain: () => void; onDone: () => void }) {
   const [showAll, setShowAll] = useState(false);
+  const { me } = useReviewSession();
+  // Flagging from here refreshes the summary; a new summary from the flow starts fresh.
+  const [local, setLocal] = useState<{ src: WaveSummary; s: WaveSummary }>({ src: given, s: given });
+  const summary = local.src === given ? local.s : given;
+  const [flagRow, setFlagRow] = useState<string | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
+  const refresh = async () => {
+    const s = await reviewApi.summary(given.wave).catch(() => null);
+    if (s) setLocal({ src: given, s });
+  };
+  const flag = async (itemId: string, reason: FlagReason): Promise<string | null> => {
+    try {
+      await reviewApi.flag(itemId, { reason, keep: "", note: "" });
+      setFlagRow(null);
+      await refresh();
+      return null;
+    } catch (e) {
+      return e instanceof Error ? e.message : "Something went wrong.";
+    }
+  };
+  const undoFlag = async (flagId: number) => {
+    setUndoError(null);
+    try {
+      await reviewApi.undoFlag(flagId);
+      await refresh();
+    } catch (e) {
+      setUndoError(e instanceof Error ? e.message : "Couldn’t undo it.");
+    }
+  };
   const t = summary.tallies;
   const MOBILE_FIRST = 4;
   const rows = summary.rows;
@@ -214,7 +300,7 @@ export function WaveComplete({ summary, onNext, onAgain, onDone }: { summary: Wa
 
       {/* Desktop table */}
       <div className="uic-review-card hidden overflow-clip lg:block">
-        <div className="grid grid-cols-[160px_120px_minmax(0,1fr)_110px_110px_110px_220px] gap-4 border-b border-review-divider px-7 py-4 text-[length:var(--text-review-label-mobile)] font-bold tracking-label text-muted">
+        <div className={`grid ${GRID} gap-4 border-b border-review-divider px-7 py-4 text-[length:var(--text-review-label-mobile)] font-bold tracking-label text-muted`}>
           <span>BILL</span>
           <span>BY</span>
           <span>TITLE</span>
@@ -222,21 +308,53 @@ export function WaveComplete({ summary, onNext, onAgain, onDone }: { summary: Wa
           <span>DRAFT</span>
           <span>FINAL</span>
           <span>SETTLED BY</span>
+          <span className="sr-only">Flag</span>
         </div>
-        {rows.map((r) => (
-          <div
-            key={r.itemId}
-            className="grid grid-cols-[160px_120px_minmax(0,1fr)_110px_110px_110px_220px] items-center gap-4 border-b border-[rgb(255_255_255/0.06)] px-7 py-[18px] text-[length:var(--text-review-field)] leading-6"
-          >
-            <span className="font-mono font-semibold tracking-[0.15em]">{r.billId}</span>
-            <span className={`text-[length:var(--text-body-md)] font-semibold ${r.mine ? "text-foreground" : "text-review-mint"}`}>{r.by ?? "—"}</span>
-            <span className="truncate text-foreground-muted">{r.title}</span>
-            <span className="font-mono">{r.first ?? "—"}</span>
-            <span className="font-mono text-accent">{r.draft}</span>
-            <span className="font-mono font-bold">{r.final ?? "—"}</span>
-            <span className={`justify-self-start rounded-full px-4 py-[3px] text-label-xs font-semibold ${HOW_CLASS[r.settled]}`}>{r.how}</span>
-          </div>
-        ))}
+        {rows.map((r) => {
+          const aside = r.settled === "aside";
+          return (
+            <div key={r.itemId}>
+              <div
+                className={`grid ${GRID} items-center gap-4 border-b border-[rgb(255_255_255/0.06)] px-7 py-[18px] text-[length:var(--text-review-field)] leading-6`}
+              >
+                <span className={`font-mono font-semibold tracking-[0.15em] ${aside ? "text-muted" : ""}`}>{r.billId}</span>
+                <span className={`text-[length:var(--text-body-md)] font-semibold ${r.mine ? "text-foreground" : "text-review-mint"}`}>{r.by ?? "—"}</span>
+                <span className={`truncate ${aside ? "text-muted" : "text-foreground-muted"}`}>{r.title}</span>
+                <span className={`font-mono ${aside ? "text-muted" : ""}`}>{r.first ?? "—"}</span>
+                <span className={`font-mono ${aside ? "text-muted" : "text-accent"}`}>{aside ? "—" : r.draft}</span>
+                <span className={`font-mono font-bold ${aside ? "text-muted" : ""}`}>{r.final ?? "—"}</span>
+                <span className={`justify-self-start rounded-full px-4 py-[3px] text-label-xs font-semibold ${HOW_CLASS[r.settled]}`}>{r.how}</span>
+                {aside ? (
+                  r.mine && r.flagId ? (
+                    <button type="button" onClick={() => void undoFlag(r.flagId!)} className="uic-review-chip justify-self-end !min-h-[30px] !px-3 !text-label-xs">
+                      Undo
+                    </button>
+                  ) : (
+                    <span />
+                  )
+                ) : (
+                  <button
+                    type="button"
+                    aria-expanded={flagRow === r.itemId}
+                    aria-label={`Flag ${r.billId} as not belonging`}
+                    onClick={() => setFlagRow(flagRow === r.itemId ? null : r.itemId)}
+                    className="uic-review-chip justify-self-end !min-h-[30px] !px-3 !text-label-xs"
+                  >
+                    Flag
+                  </button>
+                )}
+              </div>
+              {flagRow === r.itemId ? (
+                <SummaryFlagRow billId={r.billId} isManager={me.isRuleManager} onSend={(reason) => flag(r.itemId, reason)} onClose={() => setFlagRow(null)} />
+              ) : null}
+            </div>
+          );
+        })}
+        {undoError ? (
+          <p role="alert" className="m-0 px-7 py-4 text-body-sm font-semibold text-review-yellow">
+            {undoError}
+          </p>
+        ) : null}
         <Footer summary={summary} onNext={onNext} onAgain={onAgain} onDone={onDone} />
       </div>
 
@@ -314,7 +432,17 @@ function Footer({ summary, onNext, onAgain, onDone, mobile = false }: { summary:
   );
 }
 
-export function CaughtUp({ totalWaves, ruleChangesWaiting, isRuleManager }: { totalWaves: number; ruleChangesWaiting: number; isRuleManager: boolean }) {
+export function CaughtUp({
+  totalWaves,
+  ruleChangesWaiting,
+  flagsWaiting = 0,
+  isRuleManager,
+}: {
+  totalWaves: number;
+  ruleChangesWaiting: number;
+  flagsWaiting?: number;
+  isRuleManager: boolean;
+}) {
   return (
     <main className="relative z-[1] mx-auto box-border flex min-h-[min(calc(100vh-103px),960px)] max-w-[85rem] items-center justify-center px-5 py-20 lg:px-10">
       <section className={`${CARD} flex-[0_1_680px] lg:!p-14 lg:!pb-[60px]`}>
@@ -330,6 +458,7 @@ export function CaughtUp({ totalWaves, ruleChangesWaiting, isRuleManager }: { to
               {ruleChangesWaiting === 0
                 ? "No proposed rule changes are waiting for you."
                 : `${ruleChangesWaiting} proposed rule ${ruleChangesWaiting === 1 ? "change is" : "changes are"} waiting for you.`}
+              {flagsWaiting > 0 ? ` ${flagsWaiting} flagged ${flagsWaiting === 1 ? "document is" : "documents are"} waiting for a decision too.` : ""}
             </Step>
           ) : (
             <Step n="03">If you proposed a rule change, you’ll get an email when a rule manager decides.</Step>
@@ -339,6 +468,10 @@ export function CaughtUp({ totalWaves, ruleChangesWaiting, isRuleManager }: { to
           {isRuleManager && ruleChangesWaiting > 0 ? (
             <Link href="/review/rule-changes" className="uic-review-btn !px-11">
               REVIEW RULE CHANGES
+            </Link>
+          ) : isRuleManager && flagsWaiting > 0 ? (
+            <Link href="/review/rule-changes?view=flags" className="uic-review-btn !px-11">
+              REVIEW FLAGGED DOCUMENTS
             </Link>
           ) : null}
           <Link href="/" className="uic-review-btn uic-review-btn-outline !px-9 !py-[17px]">

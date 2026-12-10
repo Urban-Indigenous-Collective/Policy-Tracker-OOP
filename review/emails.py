@@ -1,4 +1,5 @@
-"""Review panel emails: invite, password reset, rule change proposed, decision on a proposal.
+"""Review panel emails: invite, password reset, rule change proposed, decision on a proposal,
+a document flagged as not belonging (``designs/GapsFlagEmail.dc.html``) and the decision on it.
 
 Sent through ``subscriptions.mail.send_email`` (Gmail API service account, same settings as
 the subscription emails). Styled like ``subscriptions/email_brand.py``; the UIC logo is
@@ -194,6 +195,60 @@ def render_rule_change_decided(p: dict[str, Any], *, decided_by: str, link: str)
     return subject, _frame(body, "You got this because you proposed a rule change on the MMIP Policy Tracker.")
 
 
+def _flag_meta(f: dict[str, Any]) -> str:
+    state = (f.get("place") or "").split(" · ")[0].title()
+    waves = f.get("waves") or []
+    where = f"set aside from the {waves[0]} wave" if len(waves) == 1 else ("set aside from " + ", ".join(waves) if waves else "")
+    return " · ".join(x for x in (f.get("billId"), state, where) if x)
+
+
+def render_flag_raised(f: dict[str, Any], *, link: str) -> tuple[str, str]:
+    as_ = {"notmmip": "as not about MMIP", "dup": "as a duplicate", "notpolicy": "as not a policy document"}.get(f["reason"], "")
+    doc = f.get("title") or f.get("billId") or "Untitled"
+    body = (
+        _label("Doesn’t belong", YELLOW, 0)
+        + f'<h1 style="margin:16px 0 0;font-size:24px;line-height:34px;font-weight:600;">{_e(f["by"])} flagged a document {_e(as_)}</h1>'
+        + f'<p style="margin:10px 0 0;font-size:15px;line-height:24px;color:{brand.MUTED};">{_e(_flag_meta(f))}</p>'
+        + _label("The document", top=36)
+        + f'<p style="margin:14px 0 0;font-size:16px;line-height:28px;font-weight:300;">{_e(doc)}'
+        + (f'<br><span style="color:{brand.MUTED};">{_e(f["docMeta"])}</span>' if f.get("docMeta") else "")
+        + "</p>"
+        + (_label("Note") + f'<p style="margin:14px 0 0;font-size:16px;line-height:28px;font-weight:300;">“{_e(f["note"])}”</p>' if f.get("note") else "")
+        + (f'<p style="margin:14px 0 0;font-size:16px;line-height:28px;font-weight:300;">Kept instead: {_e(f["keep"])}</p>' if f.get("keep") else "")
+        + _label("Decide", top=36)
+        + '<p style="margin:14px 0 0;font-size:16px;line-height:28px;font-weight:300;">Approve removes it from the tracker; decline puts it back in its wave. '
+        "Until one of you decides, it stays out of every wave.</p>"
+        + _button(link, "Decide")
+    )
+    subject = f"Flagged as not belonging: {f.get('billId') or ''}{', ' if f.get('billId') else ''}{doc}"
+    return subject, _frame(body, "You get these because you’re a rule manager for the MMIP Policy Tracker.")
+
+
+def render_flag_decided(f: dict[str, Any], *, decided_by: str, link: str) -> tuple[str, str]:
+    removed = f["status"] == "approved"
+    doc = f.get("title") or f.get("billId") or "the document"
+    waves = ", ".join(f.get("waves") or []) or "its wave"
+    if removed:
+        head = "The document you flagged was removed"
+        detail = "Its Pending row is set to Rejected. The next approval sync deletes it, and discovery won’t add the link again."
+    else:
+        head = "The document you flagged stays"
+        detail = f"It’s back in {waves}, so it’ll come up for an answer again."
+    body = (
+        _label("Removed" if removed else "Kept", brand.ACCENT if removed else brand.FOREGROUND, 0)
+        + f'<h1 style="margin:16px 0 0;font-size:24px;line-height:34px;font-weight:600;">{_e(head)}</h1>'
+        + f'<p style="margin:10px 0 0;font-size:15px;line-height:24px;color:{brand.MUTED};">'
+        + " · ".join(_e(x) for x in (f.get("billId"), f.get("reasonLabel"), f"decided by {decided_by}") if x)
+        + "</p>"
+        + _label("The document", top=36)
+        + f'<p style="margin:14px 0 0;font-size:16px;line-height:28px;font-weight:300;">{_e(doc)}</p>'
+        + f'<p style="margin:28px 0 0;font-size:16px;line-height:28px;font-weight:300;">{_e(detail)}</p>'
+        + _button(link, "Back to your waves")
+    )
+    subject = f"{'Removed' if removed else 'Kept'}: {doc}"
+    return subject, _frame(body, "You got this because you flagged a document on the MMIP Policy Tracker.")
+
+
 # --- senders --------------------------------------------------------------------------
 
 
@@ -220,6 +275,16 @@ def send_rule_change_decided(to: str, p: dict[str, Any], *, decided_by: str) -> 
     _deliver(to, subject, page, "decision")
 
 
+def send_flag_raised(to: str, f: dict[str, Any]) -> None:
+    subject, page = render_flag_raised(f, link=f"{config.public_origin()}/review/rule-changes?flag={f['id']}")
+    _deliver(to, subject, page, "flag")
+
+
+def send_flag_decided(to: str, f: dict[str, Any], *, decided_by: str) -> None:
+    subject, page = render_flag_decided(f, decided_by=decided_by, link=f"{config.public_origin()}/review")
+    _deliver(to, subject, page, "flag-decision")
+
+
 def _pretty_date(raw: str | None) -> str | None:
     if not raw:
         return None
@@ -230,4 +295,3 @@ def _pretty_date(raw: str | None) -> str | None:
     except ValueError:
         return raw
     return f"{d.strftime('%B')} {d.day}, {d.year}"
-

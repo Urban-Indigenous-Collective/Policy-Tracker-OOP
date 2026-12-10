@@ -10,7 +10,7 @@ from typing import Any, Callable
 import jwt
 from flask import Blueprint, Response, g, jsonify, make_response, redirect, request
 
-from review import airtable_answers, config, google_oauth, model, people, proposals, service
+from review import airtable_answers, config, flags, google_oauth, model, people, proposals, service
 from review import auth as A
 from review import emails
 from review.db import connect, init, transaction
@@ -378,7 +378,9 @@ def item_open(item_id: str):
 @bp.post("/items/<path:item_id>/heartbeat")
 @signed_in()
 def item_heartbeat(item_id: str):
-    return jsonify(service.take_lock(item_id, g.me))
+    out = service.take_lock(item_id, g.me)
+    out["setAside"] = flags.set_aside_view(item_id.split(":")[0], g.me)
+    return jsonify(out)
 
 
 @bp.post("/items/<path:item_id>/leave")
@@ -431,6 +433,36 @@ def answer_undo(answer_id: int):
     out = service.undo(g.me, answer_id)
     airtable_answers.mark_changed(answer_id)
     return jsonify(out)
+
+
+# --- doesn't belong (G1) ---------------------------------------------------------------
+
+
+@bp.post("/items/<path:item_id>/flag")
+@signed_in()
+def item_flag(item_id: str):
+    body = _body()
+    return jsonify(
+        flags.flag(g.me, item_id, reason=str(body.get("reason") or ""), keep=str(body.get("keep") or ""), note=str(body.get("note") or ""))
+    )
+
+
+@bp.get("/flags")
+@signed_in(rule_manager=True)
+def flag_queue():
+    return jsonify(flags.queue(g.me))
+
+
+@bp.post("/flags/<int:fid>/decide")
+@signed_in(rule_manager=True)
+def flag_decide(fid: int):
+    return jsonify(flags.decide(g.me, fid, str(_body().get("decision") or "")))
+
+
+@bp.post("/flags/<int:fid>/undo")
+@signed_in()
+def flag_undo(fid: int):
+    return jsonify(flags.undo(g.me, fid))
 
 
 # --- rule changes ---------------------------------------------------------------------

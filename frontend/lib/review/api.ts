@@ -102,6 +102,8 @@ export type WaveOverview = {
   current: string | null;
   totalWaves: number;
   ruleChangesWaiting: number;
+  /** Documents flagged as not belonging, waiting for a rule manager (0 for everyone else). */
+  flagsWaiting: number;
 };
 
 export type WaveDetail = {
@@ -148,8 +150,10 @@ export type SummaryRow = {
   first: Tier | null;
   draft: Tier;
   final: Tier | null;
-  settled: "agreed" | "changed" | "kept" | "pending" | "open";
+  /** aside: flagged as not belonging (G1); kept in the summary, out of the tallies. */
+  settled: "agreed" | "changed" | "kept" | "pending" | "open" | "aside";
   how: string;
+  flagId?: number;
 };
 
 export type WaveSummary = {
@@ -197,6 +201,49 @@ export type ProposalQueue = {
   proposedCount: number;
   decidedCount: number;
 };
+
+export type FlagReason = "notmmip" | "dup" | "notpolicy";
+
+/** A document flagged as not belonging, as the person who has it open sees it. */
+export type SetAside = {
+  flagId: number;
+  billId: string;
+  title: string;
+  place: string;
+  by: string;
+  mine: boolean;
+  reason: FlagReason;
+  reasonLabel: string;
+  keep: string;
+  status: "waiting" | "approved";
+  direct: boolean;
+};
+
+export type Flag = {
+  id: number;
+  recordId: string;
+  reason: FlagReason;
+  reasonLabel: string;
+  billId: string;
+  title: string;
+  place: string;
+  docMeta: string;
+  link: string;
+  keep: string;
+  note: string;
+  by: string;
+  first: string;
+  ago: string;
+  createdAt: string;
+  waves: string[];
+  status: "waiting" | "approved" | "declined" | "withdrawn";
+  direct: boolean;
+  decidedBy: string;
+  decidedAt: string | null;
+  mine: boolean;
+};
+
+export type FlagQueue = { waiting: Flag[]; recent: Flag[]; waitingCount: number };
 
 export type PersonRow = {
   id: number;
@@ -283,7 +330,8 @@ export const reviewApi = {
     call<WaveDetail>(`/waves/${enc(wave)}?skip=${enc(skip.join(","))}${again ? "&again=1" : ""}`),
   summary: (wave: string) => call<WaveSummary>(`/waves/${enc(wave)}/summary`),
   openItem: (itemId: string) => call<ItemDetail>(`/items/${enc(itemId)}/open`, { method: "POST" }),
-  heartbeat: (itemId: string) => call<{ lockedBy: ItemDetail["lockedBy"] }>(`/items/${enc(itemId)}/heartbeat`, { method: "POST" }),
+  heartbeat: (itemId: string) =>
+    call<{ lockedBy: ItemDetail["lockedBy"]; setAside: SetAside | null }>(`/items/${enc(itemId)}/heartbeat`, { method: "POST" }),
   leave: (itemId: string) => call<{ ok: true }>(`/items/${enc(itemId)}/leave`, { method: "POST", keepalive: true }),
   answer: (itemId: string, answer: Tier, why: string) => call<Answer>(`/items/${enc(itemId)}/answer`, { method: "POST", body: { answer, why } }),
   getAnswer: (id: number) => call<Answer>(`/answers/${id}`),
@@ -299,6 +347,12 @@ export const reviewApi = {
   decide: (id: number, body: { decision: "approve" | "reject"; finalText?: string; note: string; reopen: number[] }) =>
     call<Proposal>(`/proposals/${id}/decide`, { method: "POST", body }),
   undoDecision: (id: number) => call<Proposal>(`/proposals/${id}/undo`, { method: "POST" }),
+
+  flag: (itemId: string, body: { reason: FlagReason; keep: string; note: string }) =>
+    call<Flag>(`/items/${enc(itemId)}/flag`, { method: "POST", body }),
+  flags: () => call<FlagQueue>("/flags"),
+  decideFlag: (id: number, decision: "approve" | "decline") => call<Flag>(`/flags/${id}/decide`, { method: "POST", body: { decision } }),
+  undoFlag: (id: number) => call<Flag>(`/flags/${id}/undo`, { method: "POST" }),
 
   people: () => call<{ people: PersonRow[]; canAppointRuleManagers: boolean; canManageOwners: boolean }>("/people"),
   invite: (body: { email: string; name: string; role: "reviewer" | "admin"; accessEnds: string | null }) =>

@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
+import { DoesntBelong } from "@/components/review/DoesntBelong";
 import { useReviewSession } from "@/components/review/ReviewSession";
 import { WaterSection } from "@/components/review/ReviewWater";
 import { Bubble, Label, QuoteText } from "@/components/review/ui";
@@ -30,11 +32,18 @@ export function RuleChanges() {
   const [sel, setSel] = useState<number | null>(null);
   const [decidedHere, setDecidedHere] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [flagsWaiting, setFlagsWaiting] = useState(0);
+  const flagParam = Number(params.get("flag")) || null;
+  const flagView = params.get("view") === "flags" || !!flagParam;
 
   const load = useCallback(async () => {
     try {
       const q = await reviewApi.proposals();
       setQueue(q);
+      reviewApi
+        .flags()
+        .then((f) => setFlagsWaiting(f.waitingCount))
+        .catch(() => undefined);
       setSel((cur) => {
         if (cur && q.waiting.some((p) => p.id === cur)) return cur;
         const wanted = Number(params.get("id"));
@@ -55,6 +64,14 @@ export function RuleChanges() {
   const level = reviewWater.level.ruleChanges + reviewWater.level.ruleChangesPerDecision * decidedHere;
   const current = queue?.waiting.find((p) => p.id === sel) ?? null;
 
+  if (flagView) {
+    return (
+      <WaterSection level={Math.min(level, 0.6)} strength="calm" on={waterOn}>
+        <DoesntBelong focusId={flagParam} proposedCount={queue?.proposedCount ?? 0} />
+      </WaterSection>
+    );
+  }
+
   return (
     <WaterSection level={Math.min(level, 0.6)} strength="calm" on={waterOn}>
       <main className="relative z-[1] mx-auto box-border flex max-w-[85rem] flex-col gap-10 px-5 pb-[260px] pt-10 lg:gap-[72px] lg:px-10 lg:pt-[72px]">
@@ -74,6 +91,18 @@ export function RuleChanges() {
           ) : null}
         </div>
         {error ? <p className="uic-review-intro text-review-yellow">{error}</p> : null}
+
+        {flagsWaiting > 0 ? (
+          <div className="uic-review-card flex flex-wrap items-center justify-between gap-4 !rounded-[var(--radius-review-panel)] px-[26px] py-5">
+            <span className="text-[length:var(--text-review-field)] leading-[26px]">
+              <span className="font-bold text-review-yellow">{flagsWaiting}</span> {flagsWaiting === 1 ? "document" : "documents"} flagged as not belonging{" "}
+              {flagsWaiting === 1 ? "is" : "are"} waiting too.
+            </span>
+            <Link href="/review/rule-changes?view=flags" className="uic-review-chip !min-h-11 !px-[22px] no-underline">
+              Open them
+            </Link>
+          </div>
+        ) : null}
 
         {queue ? (
           <div className="flex flex-wrap items-start gap-10">

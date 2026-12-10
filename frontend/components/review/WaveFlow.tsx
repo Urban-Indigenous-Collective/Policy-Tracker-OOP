@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { BillBand, DesktopBill } from "@/components/review/DesktopBill";
+import { FlagDone } from "@/components/review/FlagDocument";
 import { MobileBill } from "@/components/review/MobileBill";
 import { useReviewSession } from "@/components/review/ReviewSession";
 import { WATER_DURING_BILLS_ON, WaterSection } from "@/components/review/ReviewWater";
@@ -195,7 +196,7 @@ export function WaveFlow() {
           onDone={() => void begin()}
         />
       ) : null}
-      {phase.kind === "done" ? <CaughtUp totalWaves={totalWaves} ruleChangesWaiting={ov?.ruleChangesWaiting ?? 0} isRuleManager={me.isRuleManager} /> : null}
+      {phase.kind === "done" ? <CaughtUp totalWaves={totalWaves} ruleChangesWaiting={ov?.ruleChangesWaiting ?? 0} flagsWaiting={ov?.flagsWaiting ?? 0} isRuleManager={me.isRuleManager} /> : null}
     </WaterSection>
   );
 }
@@ -294,6 +295,29 @@ function BillStep({
   // Last bill of the wave for me: nothing else open, mine or skipped.
   const others = wave.items.filter((i) => i.itemId !== phase.itemId && (i.state === "open" || i.state === "back" || i.state === "mine" || (phase.again && i.state === "again")));
   const isLast = others.length === 0;
+
+  // Flagged as not belonging (G1), by you or by someone else while you had it open.
+  if (c.aside) {
+    const done = (
+      <FlagDone
+        aside={c.aside}
+        place={d?.place ?? c.aside.place}
+        billId={d?.billId ?? c.aside.billId}
+        title={d?.title ?? c.aside.title}
+        hadAnswer={!!c.answer}
+        onNext={() => void onAdvance(wave, phase.again, [], phase.itemId)}
+        onUndo={() => void c.undoFlag()}
+        undoError={c.flagError}
+        compact={mobile}
+      />
+    );
+    if (mobile) return <main className="relative z-[1] box-border px-4 pb-24 pt-6">{done}</main>;
+    return (
+      <div className="relative z-[1]">
+        <main className="mx-auto box-border max-w-[85rem] px-10 pb-[var(--spacing-review-page-bottom)] pt-[var(--spacing-review-page-top)]">{done}</main>
+      </div>
+    );
+  }
 
   if (!d) {
     return (

@@ -88,9 +88,20 @@ def _my_answer(conn: sqlite3.Connection, answer_id: int, me: Person) -> dict[str
     return a
 
 
+def _raise_set_aside(item_id: str, me: Person) -> None:
+    """A document flagged as not belonging (G1) is out of every wave: say who set it aside."""
+    from review import flags
+
+    aside = flags.set_aside_view(item_id.split(":")[0], me)
+    if aside:
+        who = "You" if aside["mine"] else aside["by"]
+        raise ReviewError("set_aside", f"{who} flagged this document as not belonging, so it’s out of every wave.", 410)
+
+
 def record_answer(me: Person, item_id: str, answer: str, why: str) -> dict[str, Any]:
     item = waves.item_by_id(item_id)
     if not item:
+        _raise_set_aside(item_id, me)
         raise ReviewError("not_found", "That bill isn't flagged any more.", 404)
     if answer not in choices(item["wave"]):
         raise ReviewError("bad_answer", "Pick one of the answers shown.")
@@ -299,6 +310,7 @@ def overview(me: Person) -> dict[str, Any]:
     with connect() as conn:
         cur = current_answers(conn, [it["itemId"] for it in items])
         waiting = conn.execute("SELECT COUNT(*) FROM proposals WHERE status = 'proposed'").fetchone()[0] if me.is_rule_manager else 0
+        flagged = conn.execute("SELECT COUNT(*) FROM flags WHERE status IN ('waiting', 'deciding')").fetchone()[0] if me.is_rule_manager else 0
     out = []
     current_wave = None
     for i, w in enumerate(order):
@@ -311,7 +323,7 @@ def overview(me: Person) -> dict[str, Any]:
         out.append(
             {"wave": w, "n": i + 1, "title": RULES[w]["title"], "question": RULES[w]["question"], "total": len(wave_items), "done": done, "open": open_n, "back": mine_back}
         )
-    return {"waves": out, "current": current_wave, "totalWaves": len(order), "ruleChangesWaiting": int(waiting)}
+    return {"waves": out, "current": current_wave, "totalWaves": len(order), "ruleChangesWaiting": int(waiting), "flagsWaiting": int(flagged)}
 
 
 def wave_detail(me: Person, wave: str, *, skip: list[str] | None = None, again: bool = False) -> dict[str, Any]:
@@ -358,6 +370,7 @@ def wave_detail(me: Person, wave: str, *, skip: list[str] | None = None, again: 
 def item_detail(me: Person, item_id: str) -> dict[str, Any]:
     it = waves.item_by_id(item_id)
     if not it:
+        _raise_set_aside(item_id, me)
         raise ReviewError("not_found", "That bill isn't flagged any more.", 404)
     lock = take_lock(item_id, me)
     items = _wave_items(it["wave"])
@@ -411,13 +424,29 @@ SETTLED_LABEL = {
 def wave_summary(me: Person, wave: str) -> dict[str, Any]:
     if wave not in RULES:
         raise ReviewError("not_found", "No such wave.", 404)
-    items = _wave_items(wave)
+    from review import flags
+
+    items = [it for it in waves.all_items(include_set_aside=True) if it["wave"] == wave]
+    aside = waves.set_aside_records()
     order = waves.waves_with_items()
     with connect() as conn:
         cur = current_answers(conn, [it["itemId"] for it in items])
     rows_out = []
     tallies = {"agreed": 0, "changed": 0, "kept": 0, "pending": 0}
     for it in items:
+        if it["recordId"] in aside:
+            info = flags.set_aside_view(it["recordId"], me)
+            if info:
+                rows_out.append(
+                    {
+                        "itemId": it["itemId"], "billId": it["billId"], "title": it["title"],
+                        "by": "You" if info["mine"] else info["by"], "mine": info["mine"], "first": None,
+                        "draft": it["draft"], "final": None, "settled": "aside",
+                        "how": ("Removed as " if info["status"] == "approved" else "Set aside as ") + flags.REASON_AS[info["reason"]],
+                        "flagId": info["flagId"],
+                    }
+                )
+                continue
         a = cur.get(it["itemId"])
         if not a:
             rows_out.append({"itemId": it["itemId"], "billId": it["billId"], "title": it["title"], "by": None, "mine": False, "first": None, "draft": it["draft"], "final": None, "settled": "open", "how": "Not answered yet"})

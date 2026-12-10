@@ -6,6 +6,8 @@ import { OfflineBox, billStatusText } from "@/components/review/DesktopBill";
 import { DocumentText } from "@/components/review/DocumentText";
 import { ProposalSent, ProposeForm } from "@/components/review/ProposeForm";
 import { ReviewWater } from "@/components/review/ReviewWater";
+import { FlagLink, FlagPanel } from "@/components/review/FlagDocument";
+import { useReviewSession } from "@/components/review/ReviewSession";
 import { Bubble, CheckingLoader, ChoiceButtons, QuoteText, TierPill } from "@/components/review/ui";
 import { reviewWater } from "@/lib/design/tokens";
 import { STATE_NAMES } from "@/lib/map/state-codes";
@@ -53,6 +55,8 @@ export function MobileBill({
   const [active, setActive] = useState(0);
   const [proposing, setProposing] = useState<"idle" | "form" | "sent">("idle");
   const [reply, setReply] = useState("");
+  const [flagging, setFlagging] = useState(false);
+  const { me } = useReviewSession();
   const drag = useRef<{ y0: number; t0: number; moved: boolean; id: number; el: Element } | null>(null);
   const dragged = useRef(false);
 
@@ -225,6 +229,7 @@ export function MobileBill({
                   </button>
                 </>
               ) : null}
+              <FlagLink onOpen={() => setFlagging(true)} />
             </>
           ) : null}
 
@@ -304,6 +309,15 @@ export function MobileBill({
           {c.error ? <p role="alert" className="m-0 text-body-sm font-semibold text-review-yellow">{c.error}</p> : null}
         </div>
       </section>
+
+      {flagging ? (
+        <div className="absolute inset-0 z-[5] flex flex-col justify-end bg-[rgb(0_0_0/0.35)]" onClick={(e) => e.target === e.currentTarget && setFlagging(false)}>
+          <div role="dialog" aria-modal="true" aria-label="This document doesn’t belong" className="uic-review-glass flex max-h-[85%] flex-col gap-4 overflow-y-auto rounded-t-[var(--radius-review-card)] !border-b-0 px-[22px] pb-[34px] pt-3 shadow-[0_-12px_32px_rgba(0,0,0,0.35)]">
+            <div aria-hidden="true" className="h-1 w-10 self-center rounded-sm bg-[rgb(255_255_255/0.25)]" />
+            <FlagPanel compact isManager={me.isRuleManager} onSend={c.flag} onCancel={() => setFlagging(false)} />
+          </div>
+        </div>
+      ) : null}
 
       {ruleOpen ? (
         <div className="absolute inset-0 z-[5] flex flex-col justify-end bg-[rgb(0_0_0/0.35)]" onClick={(e) => e.target === e.currentTarget && setRuleOpen(false)}>

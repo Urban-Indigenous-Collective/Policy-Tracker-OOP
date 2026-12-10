@@ -153,6 +153,37 @@ CREATE TABLE IF NOT EXISTS proposals (
     released_label TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_proposals_status ON proposals(status, wave);
+
+-- "Doesn't belong" flags (G1). A reviewer's flag waits for a rule manager; a rule manager's
+-- own flag is approved at once. status: waiting (set aside from every wave), deciding (a
+-- rule manager's Airtable write is in flight), approved (Pending row set to Rejected),
+-- declined (back in its wave), withdrawn (undone before anyone decided).
+-- The nightly job skips records with a waiting, deciding or approved flag.
+CREATE TABLE IF NOT EXISTS flags (
+    id INTEGER PRIMARY KEY,
+    record_id TEXT NOT NULL,
+    bill_label TEXT NOT NULL DEFAULT '',
+    bill_title TEXT NOT NULL DEFAULT '',
+    bill_place TEXT NOT NULL DEFAULT '',
+    bill_link TEXT NOT NULL DEFAULT '',
+    doc_meta TEXT NOT NULL DEFAULT '',
+    waves TEXT NOT NULL DEFAULT '[]',
+    reason TEXT NOT NULL CHECK (reason IN ('notmmip', 'dup', 'notpolicy')),
+    keep TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    flagged_by INTEGER REFERENCES people(id),
+    flagged_by_name TEXT NOT NULL DEFAULT '',
+    direct INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'deciding', 'approved', 'declined', 'withdrawn')),
+    decided_by INTEGER REFERENCES people(id),
+    decided_by_name TEXT NOT NULL DEFAULT '',
+    decided_at TEXT,
+    airtable_before TEXT NOT NULL DEFAULT '',
+    airtable_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_flags_record ON flags(record_id, status);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_flags_active ON flags(record_id) WHERE status IN ('waiting', 'deciding', 'approved');
 """
 
 _init_lock = threading.Lock()

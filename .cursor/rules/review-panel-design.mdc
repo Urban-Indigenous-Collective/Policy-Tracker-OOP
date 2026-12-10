@@ -235,6 +235,26 @@ See `.cursor/rules/review-water.mdc`. Summary:
 - Phone copy: "Answer from the focus quotes. Scroll the bill when you need more."
 - Rule pills 2px 18px. The button is full width, 52px.
 
+### Content cards on list pages (Rule changes, Nightly, Published, the doesn't-belong queue)
+- Use the Final Rule changes proposal card's rhythm, measured from `FinalRulingsQueue`:
+  - card padding 48 52 52 (28 22 30 on phones);
+  - **48px between groups**;
+  - each group is a 12px label (`uic-review-label`), then 16px, then its body;
+  - headline 28/40 semibold, then a 13px muted meta line;
+  - body text 17/30 (16/28 for secondary text), capped at about 820px per line.
+- Sections on a page sit 56–64px apart, with 28px between a section label and its first card.
+- Lead with the summary ("Needs a person: 2 · Waiting: 14"), then one card per item.
+  - Show only the part that needs action; the rest goes behind a toggle ("Show the 4 that pass").
+  - Items with nothing to do get a one-line note, not a card.
+- **First pass (gap mocks, 2026-12-09):** 20px gaps and 14–15px text on 24px lines read as cramped and overwhelming. Fixed with the rhythm above.
+
+### Text links next to other elements
+- A text link ("This document doesn’t belong", "Cancel", "Undo") keeps a 44px tap area, so it adds invisible space above and below its text.
+- Balance its neighbours against that space, not against the text: measure the gap from the 44px box, and trim the margin on the other side to match.
+
+### Panels that open over an answer
+- While a panel that replaces the bill's task is open (the doesn't-belong panel), hide the sticky answer panel. Two actions on one bill at once read as a choice the reviewer has to make.
+
 ### Bill screen (desktop)
 - **Band** (`BillBand`): wave N of M, the title, the question at `--text-review-question-sm`, BILL n
   OF m, the segments, "n done · m to go", and the status ("Not answered yet", "… is working on this

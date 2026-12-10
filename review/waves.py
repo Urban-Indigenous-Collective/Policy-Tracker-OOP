@@ -231,8 +231,29 @@ def _airtable_items() -> list[dict[str, Any]]:
     return items
 
 
-def all_items(*, refresh: bool = False) -> list[dict[str, Any]]:
-    """Every open flagged field, ordered by wave, then state and bill."""
+SET_ASIDE = ("waiting", "deciding", "approved")
+
+
+def set_aside_records() -> set[str]:
+    """Records flagged as not belonging and not yet put back: out of every wave (G1)."""
+    from review.db import connect
+
+    with connect() as conn:
+        marks = ",".join("?" * len(SET_ASIDE))
+        return {r[0] for r in conn.execute(f"SELECT record_id FROM flags WHERE status IN ({marks})", SET_ASIDE)}
+
+
+def all_items(*, refresh: bool = False, include_set_aside: bool = False) -> list[dict[str, Any]]:
+    """Every open flagged field, ordered by wave, then state and bill. Documents flagged as not
+    belonging are left out unless ``include_set_aside``."""
+    items = _all_items(refresh=refresh)
+    if include_set_aside:
+        return items
+    aside = set_aside_records()
+    return [it for it in items if it["recordId"] not in aside] if aside else items
+
+
+def _all_items(*, refresh: bool = False) -> list[dict[str, Any]]:
     source = config.wave_source()
     with _cache_lock:
         fresh = time.time() - _cache["at"] < _CACHE_TTL_SECONDS
@@ -263,8 +284,8 @@ def clear_cache() -> None:
         _cache.update(at=0.0, items=None)
 
 
-def item_by_id(item_id: str) -> dict[str, Any] | None:
-    for it in all_items():
+def item_by_id(item_id: str, *, include_set_aside: bool = False) -> dict[str, Any] | None:
+    for it in all_items(include_set_aside=include_set_aside):
         if it["itemId"] == item_id:
             return it
     return None
