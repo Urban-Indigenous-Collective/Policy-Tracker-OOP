@@ -77,10 +77,10 @@ def _local_only() -> bool:
     return mail._mail_provider() in ("", "log", "none", "stdout")  # noqa: SLF001
 
 
-def _deliver(to: str, subject: str, page: str, kind: str) -> None:
+def _deliver(to: str, subject: str, page: str, kind: str, *, local: bool = False) -> None:
     from subscriptions import mail
 
-    if _local_only():
+    if local or _local_only():
         outbox = config.dev_outbox_dir()
         if outbox:
             outbox.mkdir(parents=True, exist_ok=True)
@@ -275,14 +275,15 @@ def send_rule_change_decided(to: str, p: dict[str, Any], *, decided_by: str) -> 
     _deliver(to, subject, page, "decision")
 
 
-def send_flag_raised(to: str, f: dict[str, Any]) -> None:
+def send_flag_raised(to: str, f: dict[str, Any], *, local: bool = False) -> None:
+    """``local``: test bills (fixture mode) never email real rule managers."""
     subject, page = render_flag_raised(f, link=f"{config.public_origin()}/review/rule-changes?flag={f['id']}")
-    _deliver(to, subject, page, "flag")
+    _deliver(to, subject, page, "flag", local=local)
 
 
-def send_flag_decided(to: str, f: dict[str, Any], *, decided_by: str) -> None:
+def send_flag_decided(to: str, f: dict[str, Any], *, decided_by: str, local: bool = False) -> None:
     subject, page = render_flag_decided(f, decided_by=decided_by, link=f"{config.public_origin()}/review")
-    _deliver(to, subject, page, "flag-decision")
+    _deliver(to, subject, page, "flag-decision", local=local)
 
 
 def _pretty_date(raw: str | None) -> str | None:

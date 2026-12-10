@@ -320,3 +320,93 @@ def test_fixture_mode_never_posts_to_slack(review_env, monkeypatch):  # noqa: F8
 
     monkeypatch.setattr(slack_client.SlackNotifier, "notify_info", lambda self, text: (_ for _ in ()).throw(AssertionError("posted")))
     flags.notify_slack("test")  # REVIEW_WAVE_SOURCE=fixture in tests
+
+
+def _stuck_deciding(fid, *, minutes_ago, by_name="Rae M."):
+    from datetime import timedelta
+
+    from review.db import iso, transaction, utc_now
+
+    with transaction() as conn:
+        conn.execute(
+            "UPDATE flags SET status = 'deciding', decided_by = (SELECT id FROM people WHERE email = 'austin@example.com'), "
+            "decided_by_name = ?, decided_at = ? WHERE id = ?",
+            (by_name, iso(utc_now() - timedelta(minutes=minutes_ago)), fid),
+        )
+
+
+def test_a_claimed_flag_cant_be_decided_by_a_second_rule_manager(client, airtable):  # noqa: F811
+    _setup(client)
+    make_person("rae@example.com", name="Rae Moon", rule_manager=True)
+    sign_in(client, "maya@example.com")
+    fid = _flag(client).get_json()["id"]
+    _stuck_deciding(fid, minutes_ago=0)
+    sign_in(client, "rae@example.com")
+    resp = client.post(f"/api/review/flags/{fid}/decide", json={"decision": "decline"}, headers=H)
+    assert resp.status_code == 409 and airtable.writes == []
+
+
+def test_a_stale_claim_whose_row_says_rejected_is_finished_not_declined(client, airtable):  # noqa: F811
+    _setup(client)
+    sign_in(client, "maya@example.com")
+    fid = _flag(client).get_json()["id"]
+    # The first approval wrote Airtable, then the process died before recording it.
+    airtable.pending_table.records["recFixtureHR136"]["fields"]["Review Status"] = "Rejected"
+    _stuck_deciding(fid, minutes_ago=5)
+    sign_in(client, "austin@example.com")
+    resp = client.post(f"/api/review/flags/{fid}/decide", json={"decision": "decline"}, headers=H)
+    assert resp.status_code == 409 and "already removed" in resp.get_json()["message"]
+    recent = client.get("/api/review/flags").get_json()["recent"]
+    assert recent[0]["id"] == fid and recent[0]["status"] == "approved"
+    assert HR136 not in _ids(client)
+
+
+def test_a_stale_claim_on_a_waiting_row_can_be_taken_over(client, airtable):  # noqa: F811
+    _setup(client)
+    sign_in(client, "maya@example.com")
+    fid = _flag(client).get_json()["id"]
+    _stuck_deciding(fid, minutes_ago=5)
+    sign_in(client, "austin@example.com")
+    resp = client.post(f"/api/review/flags/{fid}/decide", json={"decision": "decline"}, headers=H)
+    assert resp.get_json()["status"] == "declined" and HR136 in _ids(client)
+
+
+@pytest.mark.parametrize("row_state", ["Approved", "gone"])
+def test_approve_refuses_a_row_no_longer_waiting_and_frees_the_claim(client, airtable, row_state):  # noqa: F811
+    _setup(client)
+    sign_in(client, "maya@example.com")
+    fid = _flag(client).get_json()["id"]
+    if row_state == "gone":
+        del airtable.pending_table.records["recFixtureHR136"]
+    else:
+        airtable.pending_table.records["recFixtureHR136"]["fields"]["Review Status"] = "Approved"
+    sign_in(client, "austin@example.com")
+    resp = client.post(f"/api/review/flags/{fid}/decide", json={"decision": "approve"}, headers=H)
+    assert resp.status_code == 409
+    assert ("now says Approved" if row_state == "Approved" else "is gone") in resp.get_json()["message"]
+    assert airtable.writes == []
+    assert client.get("/api/review/flags").get_json()["waiting"][0]["status"] == "waiting"
+    # The claim is free again: declining still works.
+    assert client.post(f"/api/review/flags/{fid}/decide", json={"decision": "decline"}, headers=H).status_code == 200
+
+
+def test_a_rule_managers_own_flag_on_an_approved_row_is_withdrawn(client, airtable):  # noqa: F811
+    _setup(client)
+    airtable.pending_table.records["recFixtureAJR17"]["fields"]["Review Status"] = "Approved"
+    sign_in(client, "austin@example.com")
+    resp = _flag(client, item=AJR17)
+    assert resp.status_code == 409 and airtable.writes == []
+    assert AJR17 in _ids(client)
+    airtable.pending_table.records["recFixtureAJR17"]["fields"]["Review Status"] = "Pending Review"
+    assert _flag(client, item=AJR17).get_json()["status"] == "approved"
+
+
+def test_fixture_mode_keeps_flag_emails_local(client, review_env, monkeypatch):  # noqa: F811
+    from review import flags
+
+    monkeypatch.setattr(flags, "notify_slack", lambda text: None)
+    _setup(client)
+    sign_in(client, "maya@example.com")
+    _flag(client)
+    assert review_env["sent"] == []
+    assert any("-flag-" in p.name for p in (review_env["tmp"] / "outbox").iterdir())
