@@ -155,7 +155,9 @@ function ReviewHeader() {
           <span className="hidden text-label-xs font-bold tracking-label lg:inline">MMIP POLICY TRACKER</span>
           <span className="hidden text-label-xs font-bold tracking-label text-accent lg:inline">REVIEW</span>
         </div>
-        <nav aria-label="Review" className="hidden flex-wrap items-center gap-8 lg:flex">
+        {/* Pages first, then WATER and SIGN OUT, then the one teal button last, at the right edge.
+            ml-auto + justify-end keep the group at the right if a narrow window wraps it. */}
+        <nav aria-label="Review" className="ml-auto hidden flex-wrap items-center justify-end gap-x-6 gap-y-2 lg:flex xl:gap-x-7">
           {headerNote && pathname === "/review" ? (
             <span className="text-label-xs font-bold tracking-label text-muted">{headerNote}</span>
           ) : (
@@ -163,7 +165,11 @@ function ReviewHeader() {
           )}
           {link("/review/nightly", "NIGHTLY")}
           {link("/review/published", "PUBLISHED")}
+          {me.isAdmin ? link("/review/people", "PEOPLE") : null}
           <WaterSwitch />
+          <button type="button" onClick={signOut} className="text-label-xs font-bold tracking-label text-foreground hover:text-accent">
+            SIGN OUT
+          </button>
           {me.isRuleManager ? (
             <Link
               href="/review/rule-changes"
@@ -173,10 +179,6 @@ function ReviewHeader() {
               RULE CHANGES
             </Link>
           ) : null}
-          {me.isAdmin ? link("/review/people", "PEOPLE") : null}
-          <button type="button" onClick={signOut} className="text-label-xs font-bold tracking-label text-foreground hover:text-accent">
-            SIGN OUT
-          </button>
         </nav>
         <button
           type="button"

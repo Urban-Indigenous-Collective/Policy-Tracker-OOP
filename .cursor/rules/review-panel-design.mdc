@@ -75,6 +75,9 @@ Sources of truth, in this order:
   (`text-label-xs`, bold, `tracking-label`).
 - Wave screens show the muted note "FRESH SET" where WAVES would be. All waves done shows
   "FRESH SET · ALL N WAVES DONE".
+- Right side, in order: page links (WAVES / FRESH SET, NIGHTLY, PUBLISHED, PEOPLE), then WATER, then
+  SIGN OUT, then RULE CHANGES last. The one teal button sits at the right edge; the group is
+  right-aligned (`ml-auto justify-end`), so a narrow window wraps it to a right-aligned second row.
 - RULE CHANGES: `uic-review-btn uic-review-btn-nav`.
 - WATER switch: `uic-review-switch` inside a button with `aria-checked`. Off track
   `--color-review-switch-off`; on is accent.

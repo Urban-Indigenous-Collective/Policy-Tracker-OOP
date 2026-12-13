@@ -124,20 +124,20 @@ export function WaveFlow() {
   const ov = overview;
   const totalWaves = ov?.totalWaves ?? 0;
 
-  // Water level shows progress through the set: each wave's share fills as its bills are
-  // recorded. It runs from 15% (nothing done) to 85% (all done) so wave 1 still has water.
-  const progress = (done: number) => 0.15 + 0.7 * Math.min(1, Math.max(0, done));
+  // Water level, as designed (tokens.ts `reviewWater.level`): 2/6 at the start of a wave, rising
+  // to 3/6 as the wave's bills are recorded; 3/6 on the wave-complete screen.
+  const { waveStart, waveDone, nextWave } = reviewWater.level;
   let level: number = reviewWater.level.allWavesDone;
   let strength: "full" | "calm" = "full";
   if (phase.kind === "start") {
-    level = progress(((phase.wave.n || 1) - 1) / Math.max(1, phase.wave.totalWaves));
+    level = waveStart;
   } else if (phase.kind === "bill") {
     const w = phase.wave;
     const done = w.items.filter((i) => i.state === "done").length;
-    level = progress(((w.n || 1) - 1 + done / Math.max(1, w.items.length)) / Math.max(1, w.totalWaves));
+    level = waveStart + (waveDone - waveStart) * Math.min(1, done / Math.max(1, w.items.length));
     strength = "calm";
   } else if (phase.kind === "complete") {
-    level = progress(phase.summary.n / Math.max(1, phase.summary.totalWaves));
+    level = nextWave;
   }
   const billWater = waterOn && WATER_DURING_BILLS_ON;
 
