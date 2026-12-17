@@ -31,12 +31,12 @@ export function PolicyListBillRow({
       <button
         type="button"
         onClick={() => onSelect(stateCode, bill)}
-        className="group grid w-full min-w-0 max-w-full cursor-pointer grid-cols-[minmax(0,var(--width-drawer-bill-col-id))_minmax(0,1fr)] gap-x-drawer-bill-col-gap border-0 bg-transparent p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="group grid w-full min-w-0 max-w-full cursor-pointer grid-cols-[minmax(0,var(--width-drawer-bill-col-id))_minmax(0,1fr)] gap-x-drawer-bill-col-gap max-sm:grid-cols-1 max-sm:gap-y-3 border-0 bg-transparent p-0 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <div className="col-start-1 flex min-w-0 max-w-full items-start overflow-visible">
           <StateDrawerBillIdStack billId={billId} bill={bill} />
         </div>
-        <div className="col-start-2 min-w-0">
+        <div className="col-start-2 min-w-0 max-sm:col-start-1">
           {session ? (
             <p className={`uic-drawer-bill-session ${sessionStatusClass[billStatusVariant(bill)]}`}>
               {session}
