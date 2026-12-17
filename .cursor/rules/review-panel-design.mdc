@@ -75,9 +75,10 @@ Sources of truth, in this order:
   (`text-label-xs`, bold, `tracking-label`).
 - Wave screens show the muted note "FRESH SET" where WAVES would be. All waves done shows
   "FRESH SET · ALL N WAVES DONE".
-- Right side, in order: page links (WAVES / FRESH SET, NIGHTLY, PUBLISHED, PEOPLE), then WATER, then
-  SIGN OUT, then RULE CHANGES last. The one teal button sits at the right edge; the group is
-  right-aligned (`ml-auto justify-end`), so a narrow window wraps it to a right-aligned second row.
+- Desktop: two rows. Row 1 is the logo and title. Row 2 is the nav: page links (WAVES / FRESH SET,
+  NIGHTLY, PUBLISHED, PEOPLE), then WATER, then SIGN OUT on the left, and RULE CHANGES, the one
+  teal button, at the right edge of that row (`ml-auto`). Decided Dec 2026 over a one-row nav
+  (too cluttered) and over putting the teal button on row 1 (looked detached from the nav).
 - RULE CHANGES: `uic-review-btn uic-review-btn-nav`.
 - WATER switch: `uic-review-switch` inside a button with `aria-checked`. Off track
   `--color-review-switch-off`; on is accent.

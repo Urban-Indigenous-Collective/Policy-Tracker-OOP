@@ -146,7 +146,7 @@ function ReviewHeader() {
   return (
     <>
       <TopBorder />
-      <header className="mx-auto box-border flex max-w-[85rem] flex-wrap items-center justify-between gap-5 px-5 py-3 lg:px-10 lg:py-[30px]">
+      <header className="mx-auto box-border flex max-w-[85rem] flex-wrap items-center justify-between gap-x-5 gap-y-5 px-5 py-3 lg:gap-y-2 lg:px-10 lg:py-[30px]">
         <div className="flex items-center gap-3 lg:gap-4">
           <Image src="/brand/uic-logo.png" alt="Urban Indigenous Collective" width={40} height={40} className="size-8 object-contain lg:size-10" />
           <span className="text-[length:var(--text-review-label-mobile)] font-bold tracking-label lg:hidden">
@@ -155,9 +155,9 @@ function ReviewHeader() {
           <span className="hidden text-label-xs font-bold tracking-label lg:inline">MMIP POLICY TRACKER</span>
           <span className="hidden text-label-xs font-bold tracking-label text-accent lg:inline">REVIEW</span>
         </div>
-        {/* Pages first, then WATER and SIGN OUT, then the one teal button last, at the right edge.
-            ml-auto + justify-end keep the group at the right if a narrow window wraps it. */}
-        <nav aria-label="Review" className="ml-auto hidden flex-wrap items-center justify-end gap-x-6 gap-y-2 lg:flex xl:gap-x-7">
+        {/* Second row under the logo: page links, WATER, SIGN OUT on the left, and the one teal
+            button (RULE CHANGES, ml-auto) at the right edge of that row. */}
+        <nav aria-label="Review" className="hidden w-full flex-wrap items-center gap-x-8 gap-y-2 lg:flex">
           {headerNote && pathname === "/review" ? (
             <span className="text-label-xs font-bold tracking-label text-muted">{headerNote}</span>
           ) : (
@@ -174,7 +174,7 @@ function ReviewHeader() {
             <Link
               href="/review/rule-changes"
               aria-current={ruleChangesCurrent ? "page" : undefined}
-              className="uic-review-btn uic-review-btn-nav"
+              className="uic-review-btn uic-review-btn-nav ml-auto"
             >
               RULE CHANGES
             </Link>
